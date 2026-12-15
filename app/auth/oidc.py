@@ -2,6 +2,9 @@
 import base64
 import hashlib
 import secrets
+import time
+from functools import lru_cache
+from threading import Lock
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -15,6 +18,9 @@ from .sesion import ROLES
 
 TRANSACCION = "yakukhipu_oidc"
 CALLBACK = "/api/auth/callback"
+BACKCHANNEL = "/api/auth/backchannel-logout"
+EVENTO_SALIDA = "http://schemas.openid.net/event/backchannel-logout"
+_bloqueo_claves_salida = Lock()
 
 
 def huella(valor):
@@ -102,10 +108,12 @@ def procesar(db, state, navegador, code):
     usuario = db.get(Usuario, uid) if uid else None
     if not usuario or not usuario.activo or ROLES.get(usuario.rol_id) != usuario.perfil:
         raise SinSesion("Tu cuenta todavía no está habilitada en YakuKhipu.")
-    return usuario
+    if not identificador(claims.get("sid")):
+        raise SinSesion("El proveedor no devolvió una sesión válida.")
+    return usuario, claims["iss"], claims["sid"]
 
 
-def validar(token, jwks, nonce):
+def _decodificar(token, jwks, requeridos):
     header = jwt.get_unverified_header(token)
     kid = header.get("kid")
     claves = [k for k in jwks["keys"] if kid and k.get("kid") == kid
@@ -115,12 +123,56 @@ def validar(token, jwks, nonce):
         raise ValueError("Clave de firma desconocida")
     claims = jwt.decode(token, jwt.PyJWK.from_dict(claves[0], algorithm="RS256").key,
                         algorithms=["RS256"], audience=settings.oidc_client_id, issuer=settings.oidc_issuer,
-                        options={"require": ["exp", "iat", "iss", "aud", "sub", "nonce"]}, leeway=30)
+                        options={"require": ["exp", "iat", "iss", "aud", *requeridos]}, leeway=30)
     multiple = isinstance(claims["aud"], list) and len(claims["aud"]) > 1
-    if (claims["nonce"] != nonce or not claims["sub"] or
-            ((multiple or "azp" in claims) and claims.get("azp") != settings.oidc_client_id)):
+    if (multiple or "azp" in claims) and claims.get("azp") != settings.oidc_client_id:
         raise ValueError("Identidad no vinculada a esta transacción")
     return claims
+
+
+def identificador(valor):
+    return isinstance(valor, str) and 0 < len(valor) <= 255 and valor.isascii() and valor.isprintable()
+
+
+def validar(token, jwks, nonce):
+    claims = _decodificar(token, jwks, ["sub", "nonce"])
+    if claims["nonce"] != nonce or not claims["sub"] or "events" in claims:
+        raise ValueError("Identidad no vinculada a esta transacción")
+    return claims
+
+
+@lru_cache(maxsize=2)
+def _claves_salida(issuer, intervalo):
+    # Limita las consultas repetidas a Keycloak y permite rotar las claves.
+    try:
+        with httpx.Client(timeout=5, trust_env=False) as http:
+            response = http.get(segura(metadata(http)["jwks_uri"]))
+            response.raise_for_status()
+            return response.json()
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        # Durante una falla del proveedor, evita que cada aviso dispare otra conexión.
+        return None
+
+
+def validar_salida(token, jwks):
+    claims = _decodificar(token, jwks, ["sid", "jti"])
+    eventos = claims.get("events")
+    if ("nonce" in claims or not isinstance(eventos, dict) or eventos.get(EVENTO_SALIDA) != {}
+            or not identificador(claims["sid"]) or not identificador(claims["jti"])
+            or int(claims["iat"]) < time.time() - 300):
+        raise ValueError("Notificación OIDC no válida")
+    return claims
+
+
+def comprobar_salida(token):
+    cliente_configurado()
+    if jwt.get_unverified_header(token).get("alg") != "RS256":
+        raise ValueError("Algoritmo no permitido")
+    with _bloqueo_claves_salida:
+        keys = _claves_salida(settings.oidc_issuer, int(time.monotonic() // 60))
+    if keys is None:
+        raise ServicioNoDisponible("No se pudo verificar la notificación de salida.")
+    return validar_salida(token, keys)
 
 
 def destino_logout():

@@ -66,10 +66,16 @@ def test_documento_ajeno_no_permite_transicion(monkeypatch):
 def test_sintaxis_postgresql_sql_generado():
     pglast=pytest.importorskip('pglast')
     root=Path(__file__).resolve().parents[2]/'sql'
-    for path in [*root.glob('*.sql'),*(root/'local').glob('*.sql')]:
+    includes_iam = (
+        "\\ir migraciones/20261215_revocacion_oidc.sql\n"
+        "\\ir migraciones/20261215_rol_worker.sql"
+    )
+    for path in [*root.glob('*.sql'),*(root/'local').glob('*.sql'),*(root/'migraciones').glob('*.sql')]:
         content=path.read_text(encoding='utf-8')
         # Solo retirar comandos psql conocidos del encabezado, nunca líneas del texto documental.
         content=content.removeprefix('\\set ON_ERROR_STOP on\n')
         content=content.replace('\\connect yakukhipu_final\n', '', 1)
+        if path.name == 'yakukhipu_final.sql':
+            content = content.rstrip().removesuffix(includes_iam)
         for statement in pglast.split(content,with_parser=False):
             pglast.parse_sql(statement)
