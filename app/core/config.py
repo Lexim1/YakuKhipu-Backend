@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -17,6 +18,7 @@ class Settings(BaseSettings):
     # Aplicación
     database_url: str = "postgresql+psycopg://yakukhipu:clave@localhost:5432/yakukhipu_final"
     cookie_secure: bool = False  # true en despliegues HTTPS
+    sesion_minutos: int = Field(default=60, ge=5, le=120)
     frontend_origin: str = "http://localhost:5173"
     secret_key: str = "cambiar-en-env"
     oidc_issuer: str = ""

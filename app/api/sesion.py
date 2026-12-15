@@ -3,9 +3,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response, Request
 from sqlalchemy.orm import Session
+from urllib.parse import parse_qs
+import logging
 
 import httpx
-from fastapi.responses import RedirectResponse
+import jwt
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..auth import oidc, sesion
 from ..core.config import settings
@@ -16,6 +20,7 @@ from ..schemas.salidas import Sesion
 
 router = APIRouter(prefix="/api/sesion", tags=["Sesión"])
 auth_router = APIRouter(prefix="/api/auth", tags=["OIDC"])
+LOG = logging.getLogger("uvicorn.error")
 
 
 @auth_router.get("/login")
@@ -31,14 +36,39 @@ def callback_oidc(request: Request, state: str = "", code: str = "", db: Session
                                                                 "Referrer-Policy":"no-referrer"})
     respuesta.delete_cookie(oidc.TRANSACCION, path=oidc.CALLBACK, secure=True, httponly=True)
     try:
-        usuario = oidc.procesar(db, state, request.cookies.get(oidc.TRANSACCION, ""), code)
+        usuario, issuer, sid = oidc.procesar(db, state, request.cookies.get(oidc.TRANSACCION, ""), code)
+        sesion.cerrar(respuesta, request, db)
+        sesion.abrir(respuesta, usuario, db, oidc_issuer=issuer, oidc_sid=sid)
     except ErrorNegocio:
+        db.rollback()
+        # El borde debe limitar la frecuencia. No registrar parámetros ni cookies.
+        LOG.info("Ingreso OIDC rechazado")
         respuesta.headers["location"] = "/?acceso=fallido"
     else:
-        sesion.cerrar(respuesta, request, db)
-        sesion.abrir(respuesta, usuario, db)
         respuesta.headers["location"] = "/eps/tramites" if usuario.perfil == "eps" else "/sunass/expedientes"
     return respuesta
+
+
+@auth_router.post("/backchannel-logout", status_code=204, include_in_schema=False)
+async def salida_notificada(request: Request, db: Session = Depends(get_db)):
+    invalida = JSONResponse({"error": "invalid_request"}, status_code=400)
+    tipo = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if tipo != "application/x-www-form-urlencoded":
+        return invalida
+    cuerpo = bytearray()
+    async for bloque in request.stream():
+        if len(cuerpo) + len(bloque) > 8192:
+            return Response(status_code=413)
+        cuerpo.extend(bloque)
+    try:
+        valores = parse_qs(cuerpo.decode("ascii"), max_num_fields=8).get("logout_token", [])
+        if len(valores) != 1:
+            return invalida
+        claims = await run_in_threadpool(oidc.comprobar_salida, valores[0])
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError):
+        return invalida
+    await run_in_threadpool(sesion.revocar_oidc, db, claims["iss"], claims["sid"])
+    return Response(status_code=204)
 
 
 def _vista(db: Session, u: Usuario) -> dict:

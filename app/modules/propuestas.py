@@ -69,6 +69,13 @@ class FuentesDocumento(FuentesBD):
     def version(self, tramite_id):
         return super().version(tramite_id) + ":" + self.documento_id
 
+    def cache_obtener(self, clave):
+        # El worker no tiene acceso al caché de conversaciones del portal.
+        return None
+
+    def cache_guardar(self, clave, tramite_id, salida):
+        pass
+
 
 async def procesar(trabajo):
     with SesionDB() as db:

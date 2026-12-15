@@ -86571,3 +86571,6 @@ GRANT SELECT,INSERT,UPDATE ON procesamiento_pdf TO yakukhipu_final_api;
 GRANT SELECT,INSERT,UPDATE ON propuesta_agente TO yakukhipu_final_api;
 COMMIT;
 
+\ir migraciones/20261215_revocacion_oidc.sql
+\ir migraciones/20261215_rol_worker.sql
+

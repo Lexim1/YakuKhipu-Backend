@@ -21,6 +21,8 @@ class SesionPersistente(Base):
     vence: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revocada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     motivo_revocacion: Mapped[str | None] = mapped_column(String)
+    oidc_issuer: Mapped[str | None] = mapped_column(String)
+    oidc_sid: Mapped[str | None] = mapped_column(String)
 
 class Asignacion(Base):
     __tablename__ = 'asignacion_tramite'
