@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..agent import graph
 from ..core.config import settings
-from ..core.errores import NoEncontrado, ServicioNoDisponible
+from ..core.errores import AccesoDenegado, NoEncontrado, ServicioNoDisponible
 from ..models import Conversacion, Mensaje
 from ..schemas.agente import RespuestaChat
 from ..schemas.comun import Actor
@@ -41,8 +41,11 @@ def _historial(db: Session, c: Conversacion) -> list[dict]:
 
 
 async def responder(db: Session, actor: Actor, tramite_id: str, pregunta: str, conversacion_id: str | None) -> RespuestaChat:
-    if actor.perfil != "publico":
-        exigir(actor, "agente.consultar")
+    if actor.perfil != "sunass":
+        raise AccesoDenegado("El asistente está reservado al personal SUNASS autorizado.")
+    exigir(actor, "agente.consultar")
+    if not settings.chat_enabled:
+        raise ServicioNoDisponible("El asistente está retirado temporalmente mientras se valida su calidad.")
     fuentes = FuentesBD(db)
     # La autorización ocurre dentro del grafo; aquí se comprueba primero para no crear hilos de casos ajenos.
     try:

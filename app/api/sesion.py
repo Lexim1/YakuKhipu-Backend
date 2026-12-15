@@ -44,7 +44,9 @@ def callback_oidc(request: Request, state: str = "", code: str = "", db: Session
 def _vista(db: Session, u: Usuario) -> dict:
     eps = db.get(Eps, u.eps_id) if u.eps_id else None
     return {"rol_id":u.rol_id, "permisos":sesion.cargar(db,u.rol_id), "usuario_id": u.id, "nombre": u.nombre_visible, "perfil": u.perfil, "eps_id": u.eps_id,
-            "eps": eps.nombre if eps else None, "simulado": False}
+            "eps": eps.nombre if eps else None, "simulado": False,
+            "asistente_habilitado": bool(settings.chat_enabled and settings.llm_enabled
+                and u.perfil == "sunass" and "agente.consultar" in sesion.cargar(db,u.rol_id))}
 
 
 @router.get("", response_model=Sesion, summary="Sesión actual")

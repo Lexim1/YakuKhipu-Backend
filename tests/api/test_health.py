@@ -1,4 +1,6 @@
 from test_api_actores import entorno
+from contextlib import contextmanager
+from types import SimpleNamespace
 import app.main as main
 
 
@@ -11,6 +13,10 @@ def test_live_no_requiere_bd_y_ready_informa_caida(entorno):
 
 
 def test_health_informa_modo_de_ingreso_y_carga_pdf(entorno):
+    @contextmanager
+    def conexion():
+        yield SimpleNamespace(execute=lambda *_: None)
+    entorno.monkeypatch.setattr(main.engine, 'connect', conexion)
     entorno.monkeypatch.setattr(main.settings, 'oidc_issuer', '')
     entorno.monkeypatch.setattr(main.settings, 'portal_origin', '')
     entorno.monkeypatch.setattr(main.settings, 'pdf_bucket', '')

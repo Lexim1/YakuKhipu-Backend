@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, ConfigDict
 
 
 class Sesion(BaseModel):
+    asistente_habilitado: bool = False
     rol_id: Literal['analista_srt','coordinacion_dre','jefatura_dre','eps']
     permisos: list[str]
     usuario_id: str

@@ -1,0 +1,38 @@
+{
+  "realm": "yakukhipu-qa",
+  "displayName": "YakuKhipu QA — acceso de pruebas",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "ssoSessionIdleTimeout": 1800,
+  "clients": [{
+    "clientId": "yakukhipu-qa-portal",
+    "name": "Portal QA",
+    "enabled": true,
+    "protocol": "openid-connect",
+    "publicClient": false,
+    "clientAuthenticatorType": "client-secret",
+    "secret": "${QA_OIDC_CLIENT_SECRET}",
+    "standardFlowEnabled": true,
+    "directAccessGrantsEnabled": false,
+    "serviceAccountsEnabled": false,
+    "redirectUris": ["${QA_PORTAL_ORIGIN}/api/auth/callback"],
+    "webOrigins": ["${QA_PORTAL_ORIGIN}"],
+    "attributes": {
+      "pkce.code.challenge.method": "S256",
+      "post.logout.redirect.uris": "${QA_PORTAL_ORIGIN}/"
+    }
+  }],
+  "users": [
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0001","username":"qa.jefatura","enabled":true,"firstName":"Jefatura","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_JEFATURA}","temporary":false}]},
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0002","username":"qa.coordinacion","enabled":true,"firstName":"Coordinación","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_COORDINACION}","temporary":false}]},
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0003","username":"qa.analista","enabled":true,"firstName":"Analista","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_ANALISTA}","temporary":false}]},
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0004","username":"qa.eps","enabled":true,"firstName":"EPS","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_EPS}","temporary":false}]}
+  ]
+}

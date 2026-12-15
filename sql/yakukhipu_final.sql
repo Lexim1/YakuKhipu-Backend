@@ -86534,7 +86534,7 @@ GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public,seguridad TO yakukhipu_fina
 -- Crear aparte una cuenta LOGIN con contraseña propia y concederle este rol.
 
 BEGIN;
-ALTER TABLE usuario DROP CONSTRAINT usuario_activo_con_credencial;
+ALTER TABLE usuario DROP CONSTRAINT IF EXISTS usuario_activo_con_credencial;
 CREATE TABLE seguridad.identidad_oidc (
  issuer text NOT NULL, subject text NOT NULL, usuario_id varchar(80) NOT NULL REFERENCES usuario(id),
  PRIMARY KEY(issuer, subject), CHECK(length(issuer)>0 AND length(subject)>0)

@@ -564,10 +564,11 @@ def incorporar_en_tramite(db: Session, actor: Actor, recibido: DocumentoRecibido
 def listar_alertas(db: Session, hoy: date, actor: Actor) -> list[dict]:
     """Alertas registradas y, además, las de plazo que el sistema calcula hoy."""
     registradas = [a for a in db.scalars(select(Alerta).where(Alerta.atendida.is_(False)).order_by(Alerta.id))]
-    visibles = {t.id for t in repo.listar_tramites(db, actor)}
+    tramites = repo.listar_tramites(db, actor)
+    visibles = {t.id for t in tramites}
     salida = [a.datos for a in registradas if a.tramite_id in visibles]
     cubiertas = {(a.tramite_id, a.datos.get("tipo")) for a in registradas}
-    for t in repo.listar_tramites(db, actor):
+    for t in tramites:
         if t.estado in FINALES:
             continue
         p = plazos.calcular(db, t, hoy)
@@ -581,5 +582,5 @@ def listar_alertas(db: Session, hoy: date, actor: Actor) -> list[dict]:
                            "destino": {"tipo": "expediente", "id": t.id, "pestana": "plazos"},
                            "accion": "Abrir expediente"})
     from .calidad import listar
-    salida.extend(listar(db, repo.listar_tramites(db, actor)))
+    salida.extend(listar(db, tramites))
     return salida

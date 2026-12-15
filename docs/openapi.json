@@ -2802,6 +2802,144 @@
         }
       }
     },
+    "/api/tramites/{tramite_id}/documentos/{documento_id}/visibilidad": {
+      "put": {
+        "tags": [
+          "SUNASS"
+        ],
+        "summary": "Revisar el acceso de la EPS a un documento sin publicarlo",
+        "operationId": "revisar_visibilidad_api_tramites__tramite_id__documentos__documento_id__visibilidad_put",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tramite_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tramite Id"
+            }
+          },
+          {
+            "name": "documento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Documento Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionVisibilidad"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Revisar Visibilidad Api Tramites  Tramite Id  Documentos  Documento Id  Visibilidad Put"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/recepcion/incorporaciones": {
       "post": {
         "tags": [
@@ -3136,6 +3274,116 @@
             "description": "Service Unavailable"
           }
         }
+      }
+    },
+    "/api/asignaciones/carga": {
+      "get": {
+        "tags": [
+          "Asignaciones"
+        ],
+        "summary": "Carga",
+        "operationId": "carga_api_asignaciones_carga_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CandidatoAsignacion"
+                  },
+                  "type": "array",
+                  "title": "Response Carga Api Asignaciones Carga Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
       }
     },
     "/api/tramites/{tramite_id}/asignaciones": {
@@ -3980,7 +4228,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DecisionPublica"
+                  "$ref": "#/components/schemas/FichaDecisionPublica"
                 }
               }
             }
@@ -4314,12 +4562,141 @@
         }
       }
     },
+    "/api/agente/buscar": {
+      "get": {
+        "tags": [
+          "Asistente"
+        ],
+        "summary": "Localizar expedientes y fuentes visibles, sin inferencia",
+        "operationId": "buscar_api_agente_buscar_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 1000,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 5,
+              "title": "Limite"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/agente/chat": {
       "post": {
         "tags": [
           "Asistente"
         ],
-        "summary": "Respuesta con fuentes accesibles para el usuario autenticado",
+        "summary": "Asistente SUNASS: retirado por defecto hasta validar su calidad",
         "operationId": "chat_api_agente_chat_post",
         "requestBody": {
           "content": {
@@ -4430,31 +4807,290 @@
         ]
       }
     },
-    "/api/publico/asistente/chat": {
-      "post": {
+    "/api/finanzas/resumen": {
+      "get": {
         "tags": [
-          "Asistente"
+          "Datos D3"
         ],
-        "summary": "Explicación del caso con fuentes públicas",
-        "operationId": "chat_publico_api_publico_asistente_chat_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PreguntaPublica"
-              }
+        "summary": "Resumen",
+        "operationId": "resumen_api_finanzas_resumen_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "corte",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Corte"
             }
           },
-          "required": true
-        },
+          {
+            "name": "eps_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Eps Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RespuestaChat"
+                  "$ref": "#/components/schemas/ErrorApi"
                 }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/finanzas/eps/{eps_id}": {
+      "get": {
+        "tags": [
+          "Datos D3"
+        ],
+        "summary": "Ficha",
+        "operationId": "ficha_api_finanzas_eps__eps_id__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eps_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Eps Id"
+            }
+          },
+          {
+            "name": "corte",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Corte"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/seguimiento/actuaciones": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "summary": "Actuaciones",
+        "operationId": "actuaciones_api_seguimiento_actuaciones_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -4538,7 +5174,220 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/seguimiento/encargos": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "summary": "Encargos",
+        "operationId": "encargos_api_seguimiento_encargos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/seguimiento/configuracion": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "summary": "Configuracion",
+        "operationId": "configuracion_api_seguimiento_configuracion_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
       }
     },
     "/health": {
@@ -4980,6 +5829,11 @@
             "type": "string",
             "contentMediaType": "application/octet-stream",
             "title": "Archivo"
+          },
+          "simulado": {
+            "type": "boolean",
+            "title": "Simulado",
+            "default": false
           }
         },
         "type": "object",
@@ -5001,12 +5855,45 @@
           "nombre": {
             "type": "string",
             "title": "Nombre"
+          },
+          "carga_activa": {
+            "type": "integer",
+            "title": "Carga Activa"
+          },
+          "menor_carga": {
+            "type": "boolean",
+            "title": "Menor Carga"
+          },
+          "recomendado": {
+            "type": "boolean",
+            "title": "Recomendado"
+          },
+          "asignacion_actual": {
+            "type": "boolean",
+            "title": "Asignacion Actual"
+          },
+          "ultima_asignacion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Asignacion"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "nombre"
+          "nombre",
+          "carga_activa",
+          "menor_carga",
+          "recomendado",
+          "asignacion_actual",
+          "ultima_asignacion"
         ],
         "title": "CandidatoAsignacion"
       },
@@ -5387,6 +6274,21 @@
             "type": "string",
             "title": "Id"
           },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "estado": {
+            "type": "string",
+            "title": "Estado"
+          },
           "procedimiento": {
             "type": "string",
             "title": "Procedimiento"
@@ -5450,8 +6352,11 @@
           "resumen": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
               },
               {
                 "type": "null"
@@ -5529,10 +6434,6 @@
             ],
             "title": "Historial"
           },
-          "estado": {
-            "type": "string",
-            "title": "Estado"
-          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -5554,6 +6455,7 @@
         "type": "object",
         "required": [
           "id",
+          "estado",
           "procedimiento",
           "eps",
           "tamano_eps",
@@ -5572,12 +6474,165 @@
           "impacto",
           "vinculo",
           "historial",
-          "estado",
           "version",
           "plazo_detalle",
           "documentos"
         ],
         "title": "Expediente"
+      },
+      "FichaDecisionPublica": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "eps": {
+            "type": "string",
+            "title": "Eps"
+          },
+          "localidad": {
+            "type": "string",
+            "title": "Localidad"
+          },
+          "procedimiento": {
+            "type": "string",
+            "title": "Procedimiento"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "resumen_ciudadano": {
+            "type": "string",
+            "title": "Resumen Ciudadano"
+          },
+          "estado_publico": {
+            "type": "string",
+            "title": "Estado Publico",
+            "default": "decision_publicada"
+          },
+          "cifra": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cifra"
+          },
+          "nota_estado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nota Estado"
+          },
+          "fecha_actualizacion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha Actualizacion"
+          },
+          "simulado": {
+            "type": "boolean",
+            "title": "Simulado",
+            "default": false
+          },
+          "documentos": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentoPublico"
+            },
+            "type": "array",
+            "title": "Documentos"
+          },
+          "solicitado": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solicitado"
+          },
+          "autorizado": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autorizado"
+          },
+          "ejecutado": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ejecutado"
+          },
+          "impacto": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Impacto"
+          },
+          "fuentes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Fuentes"
+          },
+          "consulta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consulta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "eps",
+          "localidad",
+          "procedimiento",
+          "titulo",
+          "resumen_ciudadano"
+        ],
+        "title": "FichaDecisionPublica",
+        "description": "Solo proyección aprobada. No consulta montos ni documentos internos por defecto."
       },
       "FichaEps": {
         "properties": {
@@ -5992,10 +7047,12 @@
             "type": "string",
             "enum": [
               "avanzar_paso",
+              "registrar_informe",
               "requerir_informacion",
               "requerir_subsanacion",
               "verificar_respuesta",
               "resolver",
+              "cerrar_expediente",
               "confirmar_vinculo",
               "validar_expediente"
             ],
@@ -6097,6 +7154,21 @@
               }
             ],
             "title": "Resultado"
+          },
+          "alcance_autorizacion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "total",
+                  "parcial"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alcance Autorizacion"
           },
           "estado_validado": {
             "anyOf": [
@@ -6213,10 +7285,32 @@
       "NuevaRespuestaEps": {
         "properties": {
           "documento": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 2,
-            "title": "Documento"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento",
+            "description": "ID de un documento incorporado y visible para la EPS"
+          },
+          "referencia_presentada": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia Presentada",
+            "description": "Número del oficio presentado, pendiente de incorporación y verificación"
           },
           "fecha_presentacion": {
             "type": "string",
@@ -6250,7 +7344,6 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "documento",
           "fecha_presentacion",
           "canal",
           "version"
@@ -6281,9 +7374,16 @@
             "title": "Fecha Ingreso"
           },
           "asignado_a": {
-            "type": "string",
-            "maxLength": 80,
-            "minLength": 2,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Asignado A"
           }
         },
@@ -6292,8 +7392,7 @@
         "required": [
           "documento_id",
           "procedimiento",
-          "fecha_ingreso",
-          "asignado_a"
+          "fecha_ingreso"
         ],
         "title": "NuevoExpedienteRecepcion"
       },
@@ -6381,41 +7480,6 @@
         ],
         "title": "PreguntaInstitucional"
       },
-      "PreguntaPublica": {
-        "properties": {
-          "pregunta": {
-            "type": "string",
-            "maxLength": 600,
-            "minLength": 2,
-            "title": "Pregunta"
-          },
-          "caso_id": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 3,
-            "title": "Caso Id"
-          },
-          "conversacion_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 36
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conversacion Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "pregunta",
-          "caso_id"
-        ],
-        "title": "PreguntaPublica"
-      },
       "PublicarDecision": {
         "properties": {
           "version": {
@@ -6498,6 +7562,18 @@
                 "type": "null"
               }
             ]
+          },
+          "clasificacion": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clasificacion"
           }
         },
         "type": "object",
@@ -6663,6 +7739,28 @@
             "type": "string",
             "title": "Id"
           },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "estado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estado"
+          },
           "procedimiento": {
             "type": "string",
             "title": "Procedimiento"
@@ -6726,8 +7824,44 @@
         ],
         "title": "RevisionPropuesta"
       },
+      "RevisionVisibilidad": {
+        "properties": {
+          "visibilidad": {
+            "type": "string",
+            "enum": [
+              "interna",
+              "partes"
+            ],
+            "title": "Visibilidad"
+          },
+          "motivo": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Motivo"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "visibilidad",
+          "motivo",
+          "version"
+        ],
+        "title": "RevisionVisibilidad"
+      },
       "Sesion": {
         "properties": {
+          "asistente_habilitado": {
+            "type": "boolean",
+            "title": "Asistente Habilitado",
+            "default": false
+          },
           "rol_id": {
             "type": "string",
             "enum": [

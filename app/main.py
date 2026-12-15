@@ -72,6 +72,7 @@ def health() -> dict:
     # «ingreso» y «carga_pdf» informan el acceso OIDC y la carga de PDF sin revelar secretos.
     return {"estado": "ok" if base=='ok' else 'degradado', "base_de_datos": base, "asistente": "habilitado" if settings.llm_enabled else "deshabilitado",
             "sesion": "persistente", "ingreso": "oidc",
+            "chat": "habilitado" if settings.chat_enabled and settings.llm_enabled else "deshabilitado",
             "carga_pdf": "habilitada" if settings.pdf_bucket else "deshabilitada"}
 
 
@@ -102,6 +103,7 @@ if frontend_dist.is_dir():
     app.mount("/assets", StaticFiles(directory=frontend_dist / "assets"), name="frontend-assets")
 
     @app.get('/', include_in_schema=False)
+    @app.get('/ingreso', include_in_schema=False)
     @app.get('/sunass', include_in_schema=False)
     @app.get('/sunass/{ruta:path}', include_in_schema=False)
     @app.get('/eps', include_in_schema=False)

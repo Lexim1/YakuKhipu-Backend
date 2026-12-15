@@ -5,6 +5,7 @@ from datetime import date,datetime
 from zoneinfo import ZoneInfo
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND / ".env", extra="ignore", env_ignore_empty=True)
 
     # Aplicación
+    app_env: Literal["development", "qa", "production"] = "production"
     database_url: str = "postgresql+psycopg://yakukhipu:clave@localhost:5432/yakukhipu_final"
     cookie_secure: bool = False  # true en despliegues HTTPS
     frontend_origin: str = "http://localhost:5173"
@@ -39,6 +41,8 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = "openrouter/free"
     llm_enabled: bool = False
+    # El chat se publica solo tras su validación, además de configurar el proveedor.
+    chat_enabled: bool = False
     llm_timeout: float = 60.0
     llm_max_tokens: int = 2000
     llm_reasoning_effort: str = ""  # vacío conserva la configuración del modelo
