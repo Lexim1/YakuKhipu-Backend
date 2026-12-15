@@ -9,7 +9,6 @@ from app.main import app
 from app.core.db import get_db
 from app.core.config import settings
 from app.models import Eps,Usuario,Tramite,Documento,Fragmento,Publicacion
-from app.api import asistente as router_agente
 from app.modules import datos
 from app.agent import llm
 from soporte_api import Memoria
@@ -17,7 +16,21 @@ from soporte_api import Memoria
 
 @pytest.fixture
 def entorno(monkeypatch):
+    # El futuro chat SUNASS se evalúa aquí con un modelo sustituido, nunca externo.
+    monkeypatch.setattr(settings, 'chat_enabled', True)
     db=Memoria()
+    from app.modules import carga_analistas
+    def cargas_memoria(db,actor,tramite_id=None):
+        from app.auth.permisos import exigir
+        exigir(actor,'asignacion.gestionar')
+        filas=[]
+        for u in db.tablas['usuario'].values():
+            if not u.activo or u.rol_id!='analista_srt':continue
+            acts=[a for a in db.tablas['asignacion_tramite'].values() if a.usuario_id==u.id]
+            abiertos={a.tramite_id for a in acts if a.fin is None and db.tablas['tramite'][a.tramite_id].estado not in ('concluido','autorizado','no_autorizado')}
+            filas.append({'id':u.id,'nombre':u.nombre_visible,'carga_activa':len(abiertos),'ultima_asignacion':max((a.inicio for a in acts),default=None),'asignacion_actual':any(a.fin is None and a.tramite_id==tramite_id for a in acts)})
+        return carga_analistas.ordenar_cargas(filas)
+    monkeypatch.setattr(carga_analistas,'consultar',cargas_memoria)
     from app.modules import calidad
     monkeypatch.setattr(calidad, 'listar', lambda db, tramites: [])
     monkeypatch.setattr(settings,'secret_key','clave-aislada-de-pruebas-http-de-32-caracteres')
@@ -50,7 +63,6 @@ def entorno(monkeypatch):
             db.add(Documento(id=did,tramite_id=tid,titulo=suffix,visibilidad=vis,estado_validacion='validado',simulado=False,paginas=1,referencia=did,archivo=None))
             db.add(Fragmento(id=did+'-p1',documento_id=did,tramite_id=tid,pagina_pdf=1,texto=text,requiere_ocr=False,pagina_impresa=None))
     app.dependency_overrides[get_db]=lambda:db
-    router_agente._consultas.clear()
     calls=[]
     async def modelo(messages,max_tokens=None):
         calls.append(messages)
@@ -117,7 +129,7 @@ def test_recorrido_sunass_eps_resolucion_publicacion_ciudadania(entorno):
     assert e.client.get('/api/eps/tramites').json()['total']==1
     ficha=e.client.get('/api/eps/tramites/caso-a').json()
     assert ficha['siguiente_accion']['fecha_limite'] is None
-    r=e.client.post('/api/eps/tramites/caso-a/respuestas',json={'version':version,'documento':'caso-a-partes','fecha_presentacion':'2026-11-21','canal':'Mesa de Partes'},headers={'Idempotency-Key':'respuesta-1'})
+    r=e.client.post('/api/eps/tramites/caso-a/respuestas',json={'version':version,'documento':'caso-a-publico','fecha_presentacion':'2026-11-21','canal':'Mesa de Partes'},headers={'Idempotency-Key':'respuesta-1'})
     assert r.status_code==200,r.text
     assert r.json()['respuesta_informada']['verificada'] is False
     entrar(e)
@@ -136,7 +148,7 @@ def test_recorrido_sunass_eps_resolucion_publicacion_ciudadania(entorno):
     assert e.client.get('/api/publico/documentos/caso-a-publico/contenido').status_code==200
 
 
-@pytest.mark.parametrize('uid',['operador','empresa-a'])
+@pytest.mark.parametrize('uid',['operador'])
 def test_agente_institucional_fuentes_filtradas_y_memoria(entorno,uid):
     entrar(entorno,uid)
     r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Qué dice el documento de los medidores?'})
@@ -152,14 +164,9 @@ def test_agente_institucional_fuentes_filtradas_y_memoria(entorno,uid):
 def test_agente_ciudadano_sin_sesion_y_aislamiento_visitantes(entorno):
     e=entorno; cid=publicar(e); e.client.delete('/api/sesion')
     r=e.client.post('/api/publico/asistente/chat',json={'caso_id':cid,'pregunta':'¿Qué dice el documento sobre medidores?'})
-    assert r.status_code==200,r.text
-    assert all(f['enlace'].startswith('/api/publico/') for f in r.json()['fuentes'])
-    assert 'Nota interna reservada' not in json.dumps(e.calls)
-    assert 'Oficio solicita' not in json.dumps(e.calls)
-    conv=r.json()['conversacion_id']
+    assert r.status_code==403 and not e.calls
     e.client.cookies.clear()
-    r=e.client.post('/api/publico/asistente/chat',json={'caso_id':cid,'pregunta':'¿Y el plazo?','conversacion_id':conv})
-    assert r.status_code==404,r.text
+    assert not e.db.tablas['conversacion']
 
 
 def test_recepcion_incorporacion_y_documentos(entorno):
@@ -176,7 +183,7 @@ def test_recepcion_incorporacion_y_documentos(entorno):
 
 @pytest.mark.parametrize('payload',[{'pregunta':'   ','tramite_id':'caso-a'},{'pregunta':'Estado','tramite_id':'caso-a','perfil':'sunass'}])
 def test_agente_rechaza_entrada_vacia_o_perfil_inyectado(entorno,payload):
-    entrar(entorno,'empresa-a')
+    entrar(entorno)
     r=entorno.client.post('/api/agente/chat',json=payload)
     assert r.status_code==422 and not entorno.calls
 
@@ -185,7 +192,7 @@ def test_publicacion_retirada_invalida_consulta_y_agente(entorno):
     cid=publicar(entorno)
     assert entorno.client.delete('/api/tramites/caso-a/publicacion').status_code==204
     assert entorno.client.get('/api/publico/decisiones/'+cid).status_code==404
-    assert entorno.client.post('/api/publico/asistente/chat',json={'caso_id':cid,'pregunta':'¿Qué se autorizó?'}).status_code==404
+    assert entorno.client.post('/api/publico/asistente/chat',json={'caso_id':cid,'pregunta':'¿Qué se autorizó?'}).status_code==403
 
 
 @pytest.mark.parametrize('method,path,payload',[
@@ -208,4 +215,4 @@ def test_conversacion_institucional_no_se_comparte_entre_perfiles(entorno):
     assert r.status_code==200,r.text
     entrar(entorno,'empresa-a')
     r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Y el plazo?','conversacion_id':r.json()['conversacion_id']})
-    assert r.status_code==404,r.text
+    assert r.status_code==403,r.text

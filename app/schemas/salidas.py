@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, ConfigDict
 
 
 class Sesion(BaseModel):
+    asistente_habilitado: bool = False
     rol_id: Literal['analista_srt','coordinacion_dre','jefatura_dre','eps']
     permisos: list[str]
     usuario_id: str
@@ -41,7 +42,7 @@ class Expediente(ResumenTramite):
     flujo: dict[str,Any]
     siguiente: dict[str,Any]
     linea_tiempo: list[dict[str,Any]] | None
-    resumen: dict[str,Any] | None
+    resumen: list[dict[str,Any]] | None
     comparador: dict[str,Any] | None
     plazos: dict[str,Any] | list[dict[str,Any]] | None
     impacto: dict[str,Any] | None
@@ -159,6 +160,7 @@ class Recepcion(BaseModel):
     eps_id: str
     registrado_por: str
     procesamiento_pdf: EstadoPDF | None = None
+    clasificacion: dict | None = None
 
 
 class Flujo(BaseModel):

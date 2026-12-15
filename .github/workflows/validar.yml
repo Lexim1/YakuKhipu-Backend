@@ -1,0 +1,29 @@
+name: Validar backend sin producción
+on:
+  pull_request:
+  push:
+    branches: [master, qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql+psycopg://qa:qa@127.0.0.1:5432/yakukhipu_qa
+      LLM_ENABLED: 'false'
+      CHAT_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Herramientas de extracción para las pruebas OCR
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-spa
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest tests/unit tests/api
+      - run: python -m scripts.exportar_openapi --check

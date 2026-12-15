@@ -97,17 +97,19 @@ def flujo(t: Tramite, base: dict | None, p: dict) -> dict:
     actual = min(max(t.paso_actual, 1), len(pasos)) - 1
     semilla = (base or {}).get("pasos") or []
     misma_posicion = (base or {}).get("_paso") == t.paso_actual
+    archivado = bool((getattr(t,'presentacion',None) or {}).get('cierre_anticipado')) and t.estado=='concluido'
     salida = []
     for i, (titulo, detalle) in enumerate(pasos):
-        estado = "hecho" if i < actual or t.estado in FINALES else "actual" if i == actual else "pendiente"
+        estado = ('hecho' if i<=actual else 'pendiente') if archivado else "hecho" if i < actual or t.estado in FINALES else "actual" if i == actual else "pendiente"
         nota = "✓ Hecho" if estado == "hecho" else "Aquí está" if estado == "actual" else "Pendiente"
+        if archivado and i>actual:nota='No realizado: expediente archivado'
         if misma_posicion and i < len(semilla):
             detalle, nota = semilla[i]["detalle"], semilla[i]["nota"]
         salida.append({"titulo": titulo, "detalle": detalle, "estado": estado, "nota": nota})
     texto_situacion = {"en_plazo": "en plazo", "por_vencer": "por vencer", "vencido": "vencido",
                        "concluido": "concluido", "pendiente_de_validacion": "pendiente de validación"}[p["situacion"]]
     if t.estado in FINALES:
-        titulo, chip = f"Procedimiento {TEXTO_ESTADO[t.estado].lower()}", plazos.texto_chip(p)
+        titulo, chip = ('Procedimiento archivado' if archivado else f"Procedimiento {TEXTO_ESTADO[t.estado].lower()}"), plazos.texto_chip(p)
     else:
         titulo = (base or {}).get("titulo") if misma_posicion else None
         titulo = titulo or f"Paso {actual + 1} de {len(pasos)} · Lo tiene {t.responsable or 'sin asignar'}"
@@ -117,15 +119,18 @@ def flujo(t: Tramite, base: dict | None, p: dict) -> dict:
 
 
 def _siguiente_generico(t: Tramite) -> dict:
+    if (t.presentacion or {}).get('cierre_anticipado') and t.estado=='concluido':
+        return {'titulo':'Expediente archivado','detalle':'Revisa el oficio de cierre incorporado y su fecha acreditada.',
+                'responsable':None,'boton':'Ver alertas de plazo','accion':'alertas','urgente':False}
     if t.estado in FINALES:
-        return {"titulo": "Seguimiento de la ejecución", "detalle": "El procedimiento concluyó. Falta el reporte de "
-                "ejecución de la EPS.", "responsable": None, "boton": "Ver alertas de plazo", "accion": "alertas",
+        return {"titulo": "Seguimiento de la decisión", "detalle": "El procedimiento concluyó. Revisa la resolución y, "
+                "si corresponde, el seguimiento de ejecución.", "responsable": None, "boton": "Ver alertas de plazo", "accion": "alertas",
                 "urgente": False}
     if t.estado in {"requiere_respuesta", "requiere_subsanacion"}:
         return {"titulo": "Esperar la respuesta de la EPS", "detalle": "La EPS tiene un requerimiento pendiente.",
                 "responsable": "EPS", "boton": "Ver alertas de plazo", "accion": "alertas", "urgente": False}
     return {"titulo": f"Continuar: {t.etapa}", "detalle": "Registra la actuación con su documento de sustento.",
-            "responsable": t.responsable, "boton": "Ver alertas de plazo", "accion": "alertas", "urgente": False}
+            "responsable": t.responsable, "boton": "Registrar actuación", "accion": "registrar", "urgente": False}
 
 
 def _historial(actuaciones: list[Actuacion]) -> list[dict]:
@@ -195,7 +200,18 @@ def _presentacion_pendiente(db: Session, t: Tramite) -> Actuacion | None:
 
 
 def acciones(db: Session, actor: Actor, t: Tramite) -> list[dict]:
-    return [a for a in _acciones_estado(db, actor, t) if ACCIONES.get(a["tipo"]) in actor.permisos]
+    return [a for a in _acciones_estado(db, actor, t) if _puede_registrar(actor, t, a["tipo"])]
+
+
+def _puede_registrar(actor: Actor, t: Tramite, tipo: str) -> bool:
+    # El analista documenta la evaluación interna; derivaciones, firmas y resoluciones
+    # externas siguen siendo actuaciones de Coordinación/Jefatura DRE.
+    if tipo == 'avanzar_paso' and 'acto_externo.registrar' in actor.permisos:
+        return True
+    internos = {'CPI': {4, 5, 6}, 'UFI': {4, 5}, 'RP': {2, 6, 7}}
+    if tipo == 'avanzar_paso' and t.paso_actual + 1 in internos.get(t.procedimiento, set()):
+        return 'evaluacion.validar' in actor.permisos
+    return ACCIONES.get(tipo) in actor.permisos
 
 
 def _acciones_estado(db: Session, actor: Actor, t: Tramite) -> list[dict]:
@@ -225,6 +241,9 @@ def _acciones_estado(db: Session, actor: Actor, t: Tramite) -> list[dict]:
         lista.append({"tipo": "requerir_informacion", "texto": "Requerir información a la EPS",
                       "requiere_documento": True})
         lista.append({'tipo':'requerir_subsanacion','texto':'Solicitar subsanación','requiere_documento':True})
+        if t.paso_actual >= (2 if t.procedimiento == 'RP' else 4):
+            lista.append({'tipo':'registrar_informe','texto':'Registrar informe de evaluación','requiere_documento':True})
+    lista.append({'tipo':'cerrar_expediente','texto':'Cerrar y archivar con documento','requiere_documento':True})
     return lista
 
 
@@ -254,6 +273,7 @@ def _nueva(t: Tramite, actor: Actor, tipo: str, titulo: str, datos: dict, destin
            paso: int | None = None, verificada: bool = True, clave: str | None = None) -> Actuacion:
     return Actuacion(tramite_id=t.id, tipo=tipo, titulo=titulo, detalle=datos.get("detalle"),
                      fecha_acreditada=datos.get("fecha_acreditada"), documento_id=datos.get("documento_id"),
+                     fecha_por_validar=not bool(datos.get('fecha_acreditada')),
                      usuario_id=actor.usuario_id, actor="EPS" if actor.perfil == "eps" else "SUNASS",
                      estado_origen=t.estado, estado_destino=destino or t.estado, paso_origen=t.paso_actual,
                      paso_destino=paso or t.paso_actual, verificada=verificada, clave_idempotencia=clave)
@@ -261,8 +281,9 @@ def _nueva(t: Tramite, actor: Actor, tipo: str, titulo: str, datos: dict, destin
 
 def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: str | None, hoy: date) -> dict:
     """POST /api/tramites/{id}/eventos. Aplica una transición permitida y devuelve el expediente actualizado."""
-    exigir(actor, ACCIONES.get(datos["tipo"], ""))
     t = repo.obtener_tramite(db, actor, tramite_id, bloquear=True)
+    if not _puede_registrar(actor, t, datos["tipo"]):
+        raise AccesoDenegado('No tienes permiso para esta actuación.')
     previa=_repetida(db,t,clave)
     if previa:
         if previa.peticion_hash!=huella_peticion(datos):
@@ -282,8 +303,12 @@ def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: st
         doc = repo.obtener_documento(db, actor, datos["documento_id"])
         if doc.tramite_id != t.id:
             raise DatosInvalidos("El documento pertenece a otro expediente.")
+        if tipo in {'requerir_informacion', 'requerir_subsanacion', 'resolver', 'cerrar_expediente'} and doc.visibilidad not in repo.VISIBLES['eps']:
+            raise DatosInvalidos('Coordinación o Jefatura debe revisar el documento y compartirlo con la EPS antes de registrar esta actuación.')
     if datos.get("fecha_acreditada") and datos["fecha_acreditada"] > hoy:
         raise DatosInvalidos("La fecha acreditada no puede ser futura.")
+    if t.fecha_inicio and datos.get('fecha_acreditada') and datos['fecha_acreditada'] < t.fecha_inicio:
+        raise DatosInvalidos('La actuación no puede ser anterior al ingreso del expediente.')
     presentacion = copy.deepcopy(t.presentacion) if t.presentacion else None
     fecha = datos.get("fecha_acreditada") or hoy
 
@@ -313,12 +338,27 @@ def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: st
         resultado = datos.get("resultado")
         if resultado not in {"autorizado", "no_autorizado"}:
             raise DatosInvalidos("El resultado debe ser autorizado o no_autorizado.")
-        act = _nueva(t, actor, tipo, datos.get("titulo") or f"Resolución: {TEXTO_ESTADO[resultado].lower()}", datos,
+        parcial = resultado == 'autorizado' and datos.get('alcance_autorizacion') == 'parcial'
+        act = _nueva(t, actor, tipo, datos.get("titulo") or ('Resolución: autorización parcial' if parcial else f"Resolución: {TEXTO_ESTADO[resultado].lower()}"), datos,
                      destino=resultado, clave=clave)
         t.estado, t.fecha_fin, t.responsable = resultado, fecha, None
         if presentacion:
             presentacion["siguiente"] = None
-        _ficha_eps_cierre(t, resultado, fecha)
+        _ficha_eps_cierre(t, resultado, fecha, doc.referencia or doc.titulo, parcial)
+    elif tipo == 'cerrar_expediente':
+        if not (datos.get('detalle') or '').strip():
+            raise DatosInvalidos('Indica el motivo de archivo acreditado en el documento.')
+        act=_nueva(t,actor,tipo,'Archivo documentado del expediente',datos,destino='concluido',clave=clave)
+        t.estado,t.fecha_fin,t.responsable='concluido',fecha,None
+        presentacion={**(presentacion or {}),'cierre_anticipado':True,'siguiente':None}
+        _ficha_eps_cierre(t,'concluido',fecha,doc.referencia or doc.titulo)
+        ficha=copy.deepcopy(t.ficha_eps)
+        ficha.update(estado_texto='Archivado',resumen=f'El procedimiento se cerró y archivó mediante {doc.referencia or doc.titulo}.')
+        ficha['aviso']={**ficha['aviso'],'titulo':'Expediente archivado','texto':f'Revisa {doc.referencia or doc.titulo} y el motivo de cierre; no es una autorización.'}
+        ficha['seguimiento'][-1]['titulo']=f'Archivo registrado: {doc.referencia or doc.titulo}'
+        t.ficha_eps=ficha
+    elif tipo == 'registrar_informe':
+        act = _nueva(t, actor, tipo, datos.get('titulo') or 'Informe de evaluación registrado', datos, clave=clave)
     elif tipo in {"requerir_informacion","requerir_subsanacion"}:
         if datos.get('plazo_dias') is None:
             raise DatosInvalidos('Indica el plazo expresamente señalado en el oficio.')
@@ -329,13 +369,18 @@ def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: st
         if tipo=='requerir_subsanacion':
             t.estado='requiere_subsanacion'
             act.estado_destino=t.estado
-        _ficha_eps_requerimiento(t, datos, fecha, dias, hoy)
+        _ficha_eps_requerimiento(t, datos, fecha, dias, hoy, doc.referencia or doc.titulo)
         if tipo=='requerir_subsanacion':
             t.ficha_eps={**t.ficha_eps,'estado':t.estado,'siguiente_accion':{**t.ficha_eps['siguiente_accion'],'etiqueta':'Subsanación'}}
         if presentacion:
             presentacion["siguiente"] = None
     elif tipo == "verificar_respuesta":
         pendiente = _presentacion_pendiente(db, t)
+        informado = (t.ficha_eps or {}).get('respuesta_informada') or {}
+        if (datos.get('documento_id') or pendiente.documento_id) == informado.get('requerimiento_documento_id'):
+            raise DatosInvalidos('Selecciona el documento de respuesta de la EPS, no el oficio del requerimiento.')
+        if pendiente.fecha_acreditada and fecha < pendiente.fecha_acreditada:
+            raise DatosInvalidos('La verificación no puede ser anterior a la presentación informada por la EPS.')
         if not pendiente.documento_id:
             pendiente.documento_id = datos['documento_id']
         pendiente.verificada = True
@@ -369,7 +414,7 @@ def _aplicar_vinculo(p: dict) -> dict:
     return p
 
 
-def _ficha_eps_requerimiento(t: Tramite, datos: dict, fecha: date, dias: int, hoy: date) -> None:
+def _ficha_eps_requerimiento(t: Tramite, datos: dict, fecha: date, dias: int, hoy: date, referencia: str) -> None:
     ficha = copy.deepcopy(t.ficha_eps) if t.ficha_eps else None
     if ficha is None:
         ficha = {"id": t.id, "procedimiento": t.procedimiento, "titulo": t.titulo,
@@ -383,9 +428,10 @@ def _ficha_eps_requerimiento(t: Tramite, datos: dict, fecha: date, dias: int, ho
         "aviso": None, "respuesta_informada": None,
         "siguiente_accion": {
             "tipo": "informar_presentacion", "etiqueta": "Respuesta",
-            "titulo": f"Responde el {datos.get('documento_id')}", "texto": "Preparar respuesta",
+            "titulo": f"Responde el {referencia}", "texto": "Preparar respuesta",
             "instrucciones": None if requisitos else datos.get("detalle"),
             "canal": "Mesa de Partes Virtual de Sunass", "fecha_limite": None,
+            "fecha_requerimiento": fecha.isoformat(),
             "fecha_texto": 'Por validar', "fecha_detalle": f"{dias} días hábiles; falta acreditar la notificación y el calendario",
             "dias_restantes": None, "fuente_documento_id": datos.get("documento_id"),
             "requisitos": requisitos,
@@ -395,20 +441,23 @@ def _ficha_eps_requerimiento(t: Tramite, datos: dict, fecha: date, dias: int, ho
                    if s["estado"] != "pendiente"]
     ficha["seguimiento"] = seguimiento + [
         {"titulo": "Sunass te pidió información", "fecha_texto": plazos.fecha_corta(fecha), "estado": "hecho"},
-        {"titulo": f"Tu respuesta al {datos.get('documento_id')}", "fecha_texto": 'Vencimiento pendiente de validación',
+        {"titulo": f"Tu respuesta al {referencia}", "fecha_texto": 'Vencimiento pendiente de validación',
          "estado": "actual"},
         {"titulo": "Decisión del Consejo Directivo", "fecha_texto": "Te avisaremos cuando se publique",
          "estado": "pendiente"}]
     t.ficha_eps = ficha
 
 
-def _ficha_eps_cierre(t: Tramite, resultado: str, fecha: date) -> None:
-    if not t.ficha_eps:
-        return
-    ficha = copy.deepcopy(t.ficha_eps)
-    ficha.update({"estado": resultado, "estado_texto": TEXTO_ESTADO[resultado], "siguiente_accion": None,
-                  "resumen": f"El Consejo Directivo resolvió tu solicitud el {plazos.fecha_corta(fecha)}."})
-    ficha["seguimiento"] = [{**s, "estado": "hecho"} for s in ficha.get("seguimiento", [])]
+def _ficha_eps_cierre(t: Tramite, resultado: str, fecha: date, referencia: str, parcial: bool = False) -> None:
+    ficha = copy.deepcopy(t.ficha_eps) if t.ficha_eps else {'id':t.id, 'procedimiento':t.procedimiento,
+        'titulo':t.titulo, 'simulado':t.simulado, 'documentos':[], 'seguimiento':[], 'respuesta_informada':None}
+    etiqueta = 'Autorizado parcialmente' if parcial else TEXTO_ESTADO[resultado]
+    ficha.update({"estado": resultado, "estado_texto": etiqueta, "siguiente_accion": None,
+                  "resumen": f"El Consejo Directivo resolvió tu solicitud mediante {referencia} el {plazos.fecha_corta(fecha)}.",
+                  "aviso": {"tipo": "concluido", "titulo": etiqueta, "etiqueta": "Trámite concluido",
+                            "texto": f"Revisa {referencia} en tus documentos. El registro no acredita por sí solo la notificación.", "enlace": None}})
+    ficha['seguimiento'] = [s for s in ficha.get('seguimiento', []) if s['estado']=='hecho'] + [
+        {'titulo':f'Resolución registrada: {referencia}', 'fecha_texto':plazos.fecha_corta(fecha), 'estado':'hecho'}]
     t.ficha_eps = ficha
 
 
@@ -416,14 +465,22 @@ def _ficha_eps_cierre(t: Tramite, resultado: str, fecha: date) -> None:
 
 def listar_recepcion(db: Session) -> list[dict]:
     from .archivos_pdf import estado
+    from .clasificacion_recepcion import sugerir
     salida = []
     consulta = select(DocumentoRecibido).where(DocumentoRecibido.incorporado_a.is_(None)).order_by(DocumentoRecibido.id)
     for recibido in db.scalars(consulta):
         item = {k:v for k,v in recibido.datos.items() if k not in ('texto', 'tiene_pdf')}
+        texto_clasificacion = recibido.datos.get('texto', '')
         if recibido.datos.get("tiene_pdf"):
             trabajo = estado(db, recibido.id)
             if trabajo:
                 item["procesamiento_pdf"] = trabajo
+                if trabajo['estado'] == 'listo':
+                    # Solo la primera página: evita cargar el expediente entero en la bandeja.
+                    texto_clasificacion = db.execute(text("""SELECT paginas->0->>'texto'
+                        FROM procesamiento_pdf WHERE recepcion_id=:id AND estado='listo'"""),
+                        {'id': recibido.id}).scalar() or ''
+        item['clasificacion'] = sugerir(texto_clasificacion[:16000])
         salida.append(item)
     return salida
 
@@ -479,7 +536,8 @@ def incorporar_en_tramite(db: Session, actor: Actor, recibido: DocumentoRecibido
             raise Conflicto("El PDF debe terminar de procesarse antes de incorporarlo.")
         paginas = trabajo["paginas"]
     doc=Documento(id=recibido.id,tramite_id=t.id,titulo=recibido.datos['titulo'],referencia=recibido.datos['referencia'],
-                  visibilidad='interna' if tiene_pdf else 'partes', estado_validacion='por_validar',simulado=False,
+                  visibilidad='interna' if tiene_pdf else 'partes', estado_validacion='por_validar',
+                  simulado=bool(recibido.datos.get('simulado')),
                   paginas=len(paginas), archivo="bucket:original" if tiene_pdf else None)
     db.add(doc)
     db.flush()
@@ -506,10 +564,11 @@ def incorporar_en_tramite(db: Session, actor: Actor, recibido: DocumentoRecibido
 def listar_alertas(db: Session, hoy: date, actor: Actor) -> list[dict]:
     """Alertas registradas y, además, las de plazo que el sistema calcula hoy."""
     registradas = [a for a in db.scalars(select(Alerta).where(Alerta.atendida.is_(False)).order_by(Alerta.id))]
-    visibles = {t.id for t in repo.listar_tramites(db, actor)}
+    tramites = repo.listar_tramites(db, actor)
+    visibles = {t.id for t in tramites}
     salida = [a.datos for a in registradas if a.tramite_id in visibles]
     cubiertas = {(a.tramite_id, a.datos.get("tipo")) for a in registradas}
-    for t in repo.listar_tramites(db, actor):
+    for t in tramites:
         if t.estado in FINALES:
             continue
         p = plazos.calcular(db, t, hoy)
@@ -523,5 +582,5 @@ def listar_alertas(db: Session, hoy: date, actor: Actor) -> list[dict]:
                            "destino": {"tipo": "expediente", "id": t.id, "pestana": "plazos"},
                            "accion": "Abrir expediente"})
     from .calidad import listar
-    salida.extend(listar(db, repo.listar_tramites(db, actor)))
+    salida.extend(listar(db, tramites))
     return salida

@@ -1,5 +1,7 @@
 # Dump de instalación para DataGrip
 
+**Versión del paquete:** el manifiesto identifica la entrega BK-1 y su commit de origen. El SQL actual del repositorio puede haber evolucionado desde esa entrega; no presentar ambos archivos como instalaciones equivalentes sin comparar esquema y migraciones. La huella SQL del manifiesto corresponde al SQL de esa entrega histórica.
+
 `yakukhipu_final.dump` es un archivo binario comprimido creado con `pg_dump -Fc`
 de PostgreSQL 17. Contiene tablas, constraints, índices, vistas, funciones,
 perfiles/permisos y los datos de `sql/yakukhipu_final.sql` de la entrega BK-1.

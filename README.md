@@ -1,5 +1,10 @@
 # Backend YakuKhipu
 
+La preparación de entrega y los límites de QA están en [Operación y entrega](docs/operacion_y_entrega.md).
+El chat queda retirado por defecto (`CHAT_ENABLED=false`); su futura activación es solo para personal SUNASS autorizado.
+El [plan de validación de IA](docs/plan_ia_validacion.md) separa OCR, consulta documental y posible ajuste de un modelo.
+Para consultar la base sin mostrar contenido privado utiliza [el diagnóstico de lectura](database/diagnostico_solo_lectura.sql).
+
 FastAPI, SQLAlchemy y PostgreSQL 15+. La aplicación solo ejecuta consultas y DML. La instalación nueva usa `sql/yakukhipu_final.sql`; las actualizaciones explícitas para bases existentes están en `sql/migraciones`. Consulta [Integración D3 en QA](docs/integracion_d3_qa.md).
 
 ## Instalación

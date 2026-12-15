@@ -5,3 +5,8 @@
 !app/**
 **/__pycache__/
 !Dockerfile.worker
+!Dockerfile.qa
+!infra/
+!infra/render/
+!infra/render/Dockerfile.keycloak.qa
+!infra/render/yakukhipu-qa-realm.json

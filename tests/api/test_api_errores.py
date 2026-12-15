@@ -4,7 +4,6 @@ from sqlalchemy.exc import OperationalError,IntegrityError
 from app.agent import llm
 from app.auth import sesion
 from app.core.config import settings
-from app.api.asistente import _consultas
 from test_api_actores import entorno,entrar,publicar
 
 
@@ -85,31 +84,29 @@ def test_proveedor_caido_503_y_portal_operativo(entorno):
     assert entorno.client.get('/api/tramites/caso-a').status_code==200
 
 
-def test_ciudadano_503_conserva_cookie_para_reintentar(entorno):
+def test_ciudadano_retirado_no_crea_cookie_ni_conversacion(entorno):
     cid=publicar(entorno); entorno.client.delete('/api/sesion')
     async def falla(*args,**kwargs): raise llm.ModeloNoDisponible('sin conexión')
     entorno.monkeypatch.setattr(llm,'completar',falla)
     data={'caso_id':cid,'pregunta':'¿Cuál es el estado?'}
     r=entorno.client.post('/api/publico/asistente/chat',json=data)
-    assert r.status_code==503 and 'yakukhipu_visitante' in entorno.client.cookies
-    data['conversacion_id']=r.json()['conversacion_id']
-    assert entorno.client.post('/api/publico/asistente/chat',json=data).status_code==503
+    assert r.status_code==403 and 'yakukhipu_visitante' not in entorno.client.cookies
+    assert not entorno.db.tablas['conversacion'] and not entorno.calls
 
 
 def test_agente_eps_ajena_y_caso_no_publicado_no_llaman_modelo(entorno):
     entrar(entorno,'empresa-b')
-    assert entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Cuál es el estado?'}).status_code==404
-    assert entorno.client.post('/api/publico/asistente/chat',json={'caso_id':'inexistente','pregunta':'¿Cuál es el estado?'}).status_code==404
+    assert entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Cuál es el estado?'}).status_code==403
+    assert entorno.client.post('/api/publico/asistente/chat',json={'caso_id':'inexistente','pregunta':'¿Cuál es el estado?'}).status_code==403
     assert not entorno.calls
 
 
-def test_limite_ciudadano_429(entorno):
+def test_chat_ciudadano_rechazado_incluso_con_sesion_sunass(entorno):
     cid=publicar(entorno)
-    entorno.monkeypatch.setattr(settings,'limite_publico_por_hora',1)
     data={'caso_id':cid,'pregunta':'¿Cuál es el estado?'}
-    assert entorno.client.post('/api/publico/asistente/chat',json=data).status_code==200
+    assert entorno.client.post('/api/publico/asistente/chat',json=data).status_code==403
     r=entorno.client.post('/api/publico/asistente/chat',json=data)
-    assert r.status_code==429 and r.headers['retry-after']
+    assert r.status_code==403 and not entorno.calls
 
 
 def test_agente_sin_evidencia_no_llama_modelo(entorno):
