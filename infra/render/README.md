@@ -2,6 +2,8 @@
 
 Producción continúa en Railway. QA usa la rama `qa`, dos servicios Render gratuitos y un proyecto Neon Free independiente. No necesita una computadora del equipo encendida.
 
+En la instalación inicial, los servicios apuntan a `codex/qa-render-neon` mientras el PR #36 hacia `qa` espera la aprobación requerida por GitHub. Al integrarlo, cambiar la rama de ambos servicios a `qa` en Render y comprobar los commits desplegados. Mantener la protección de revisión.
+
 ## Componentes
 
 - Portal React y API FastAPI: `Dockerfile.qa`. Fija el commit del frontend; muestra un aviso QA.
