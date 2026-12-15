@@ -4,6 +4,7 @@ ARG FRONTEND_COMMIT=66d6e3b58f434425b9ad9942a992972687fce2ed
 WORKDIR /frontend
 RUN git init && git remote add origin https://github.com/Lexim1/YakuKhipu.git \
     && git fetch --depth 1 origin "$FRONTEND_COMMIT" && git checkout --detach FETCH_HEAD
+RUN git rev-parse HEAD > /frontend_commit.txt
 RUN npm ci --no-audit --no-fund
 ENV VITE_API_URL= VITE_USAR_EJEMPLOS=false VITE_APP_ENV=qa
 RUN npm run build
@@ -17,6 +18,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY --from=frontend /frontend/dist ./frontend_dist
+COPY --from=frontend /frontend_commit.txt ./frontend_commit.txt
 RUN useradd --create-home yakukhipu
 USER yakukhipu
 CMD ["python", "-m", "app.runtime_qa"]

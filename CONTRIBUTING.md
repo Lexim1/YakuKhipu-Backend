@@ -1,18 +1,11 @@
 # Flujo de cambios
 
-Cada cambio funcional se desarrolla en una rama nueva desde `master`, con nombre
-`feature/BK-N`, y se entrega mediante un PR hacia `qa`. Después de validar en QA,
-la administradora integra a `master`. No publicar cambios funcionales directamente
-en las ramas base.
+Cada tarea se desarrolla en una rama nueva desde qa y se entrega por PR hacia qa. Tras CI, revisión, despliegue, pruebas funcionales y aprobación del entorno qa-aprobado, se propone un PR qa → master. No publicar directamente en las ramas base ni llevar una feature a producción sin el candidato integrado y probado.
 
-Este repositorio contiene solo backend. La API y el worker se construyen desde
-el Dockerfile de la raíz. Para el worker usar `python -m app.worker_pdf`.
+Responsables acordadas: Lexim1, vAlp092 y CoffeLexus. La cuenta que inicia el run no puede aprobarlo. Lexim1 y CoffeLexus pertenecen a Alexia: mantener revisión independiente entre Alexia y Aracelly.
 
-En el despliegue BFF, el frontend debe publicar `/api` bajo el mismo origen del
-portal mediante su proxy. Configurar los callback OIDC y los orígenes con ese
-dominio. Separar repositorios no cambia automáticamente la infraestructura de
-Railway que ya fue validada.
+Producción usa Railway/master. QA usa Render/qa, Neon y bucket propios. Portal y worker se ejecutan juntos solo en el servicio gratuito de QA. La separación de repositorios no cambia por sí sola el despliegue.
 
-No versionar `.env`, contraseñas, claves, sesiones ni exportaciones de la base
-operativa. El dump de instalación se entrega en un PR independiente y se genera
-exclusivamente desde `sql/yakukhipu_final.sql`.
+Ver [operación, protecciones y activación](docs/flujo_qa_produccion.md). Tener estos archivos en una propuesta no demuestra que las reglas externas estén activas.
+
+No versionar .env, contraseñas, claves, sesiones ni exportaciones de la base operativa. No ejecutar migraciones ni modificar datos de producción desde los workflows de QA. Revisar y probar las migraciones sobre QA antes de cualquier ejecución deliberada en producción.
