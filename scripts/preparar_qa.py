@@ -11,7 +11,8 @@ from pglast.stream import RawStream
 
 ROOT = Path(__file__).resolve().parents[1]
 OMITIR = {"local/04_dataset_inserts.sql", "local/05_real_cases_inserts.sql", "local/08_calidad.sql"}
-CATALOGOS = {"seguridad.rol", "seguridad.permiso", "seguridad.rol_permiso", "seguridad.vista", "public.interviniente_documental"}
+CATALOGOS = {"seguridad.rol", "seguridad.permiso", "seguridad.rol_permiso", "seguridad.vista",
+             "public.interviniente_documental", "public.procedimiento_portal"}
 DDL = {"CreateStmt", "CreateSchemaStmt", "IndexStmt", "AlterTableStmt", "CreateFunctionStmt",
        "CreateTrigStmt", "ViewStmt", "CommentStmt", "GrantStmt", "DoStmt"}
 

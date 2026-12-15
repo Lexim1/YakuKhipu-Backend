@@ -1,6 +1,6 @@
 # QA en Render y Neon
 
-Producción continúa en Railway. QA usa la rama `qa`, dos servicios Render gratuitos y un proyecto Neon Free independiente. No necesita una computadora del equipo encendida.
+Producción continúa en Railway. QA usa dos servicios Render gratuitos y un proyecto Neon Free independiente. La rama estable prevista es `qa`. No necesita una computadora del equipo encendida.
 
 En la instalación inicial, los servicios apuntan a `codex/qa-render-neon` mientras el PR #36 hacia `qa` espera la aprobación requerida por GitHub. Al integrarlo, cambiar la rama de ambos servicios a `qa` en Render y comprobar los commits desplegados. Mantener la protección de revisión.
 
@@ -45,5 +45,26 @@ DataGrip es el cliente: PostgreSQL se ejecuta en Neon. No requiere instalar Dock
 Crear una fuente **YakuKhipu QA — Neon**, tipo PostgreSQL, con host, puerto 5432, base `yakukhipu_qa` y una cuenta QA. Usar SSL y verificar el certificado y el nombre del servidor. Obtener los datos de Connect en Neon; guardar la contraseña en el gestor del cliente, nunca en el repositorio. Descargar el controlador desde DataGrip cuando lo solicite.
 
 Para consulta habitual conviene una cuenta de solo lectura. Las migraciones y la administración se ejecutan con la cuenta propietaria y una comprobación previa de que el destino es QA. No reutilizar las credenciales del portal para administrar el esquema.
+
+## Accesos de esta instalación
+
+Portal: https://yakukhipu-qa.onrender.com/ingreso. Espacio Render: `yakukhipu`. Proyecto Neon: `yakukhipu-qa`.
+
+| Perfil de prueba | Usuario | Variable privada de contraseña en el servicio de acceso |
+| --- | --- | --- |
+| Jefatura | qa.jefatura | QA_PASSWORD_JEFATURA |
+| Coordinación | qa.coordinacion | QA_PASSWORD_COORDINACION |
+| Analista | qa.analista | QA_PASSWORD_ANALISTA |
+| EPS | qa.eps | QA_PASSWORD_EPS |
+
+Las contraseñas se consultan en Render, servicio `yakukhipu-qa-acceso`, Environment. Son cuentas compartidas de prueba; no sustituyen las cuentas individuales de una entrega productiva. Los correos terminados en `.invalid` son ficticios y no reciben mensajes. Guardar las contraseñas en el gestor acordado por el equipo.
+
+## Validación repetible
+
+Con la configuración QA en el entorno y dependencias de `infra/render/requirements-validacion.txt`, ejecutar `python -m scripts.validar_qa`. Comprueba la base, el cliente OIDC, escritura/lectura privada de almacenamiento, recursos públicos y restricciones sin sesión. Adapta la ruta de certificados para Windows o Linux y no llama a IA.
+
+`python -m scripts.probar_recorrido_qa` crea dos expedientes sintéticos con PDF digital y PDF de imagen, comprueba la extracción/OCR por el worker desplegado, la cifra de control 120, incorporación, asignación, descarga íntegra y permisos Analista/EPS. Crea sesiones técnicas propias para esa verificación y nuevos registros QA en cada ejecución; no certifica por sí solo el ingreso por navegador ni la precisión OCR general. El ingreso/salida real de Jefatura se comprobó también por navegador el 15/12/2026.
+
+La comprobación del primer arranque está documentada en `validacion_2026-12-15.md`. Las cuotas gratuitas y el arranque lento, especialmente de Keycloak, siguen aplicando.
 
 Fuentes: https://render.com/docs/free, https://neon.com/docs/introduction/plans y https://neon.com/docs/storage/overview.

@@ -30,9 +30,9 @@
     }
   }],
   "users": [
-    {"id":"f046f038-15b7-49b0-997b-aaa303df0001","username":"qa.jefatura","enabled":true,"firstName":"Jefatura","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_JEFATURA}","temporary":false}]},
-    {"id":"f046f038-15b7-49b0-997b-aaa303df0002","username":"qa.coordinacion","enabled":true,"firstName":"Coordinación","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_COORDINACION}","temporary":false}]},
-    {"id":"f046f038-15b7-49b0-997b-aaa303df0003","username":"qa.analista","enabled":true,"firstName":"Analista","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_ANALISTA}","temporary":false}]},
-    {"id":"f046f038-15b7-49b0-997b-aaa303df0004","username":"qa.eps","enabled":true,"firstName":"EPS","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_EPS}","temporary":false}]}
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0001","username":"qa.jefatura","enabled":true,"email":"jefatura@yakukhipu-qa.invalid","firstName":"Jefatura","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_JEFATURA}","temporary":false}]},
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0002","username":"qa.coordinacion","enabled":true,"email":"coordinacion@yakukhipu-qa.invalid","firstName":"Coordinación","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_COORDINACION}","temporary":false}]},
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0003","username":"qa.analista","enabled":true,"email":"analista@yakukhipu-qa.invalid","firstName":"Analista","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_ANALISTA}","temporary":false}]},
+    {"id":"f046f038-15b7-49b0-997b-aaa303df0004","username":"qa.eps","enabled":true,"email":"eps@yakukhipu-qa.invalid","firstName":"EPS","lastName":"QA","credentials":[{"type":"password","value":"${QA_PASSWORD_EPS}","temporary":false}]}
   ]
 }
