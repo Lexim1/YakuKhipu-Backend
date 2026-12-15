@@ -17,6 +17,7 @@ from .core.config import settings
 from .core.db import engine
 from .schemas.comun import ErrorApi
 from .core.errores import ServicioNoDisponible
+from .qa_release import registrar as registrar_version_qa
 
 app = FastAPI(title="YakuKhipu", version="0.2.0", responses={code:{'model':ErrorApi} for code in (401,403,404,409,422,429,500,503)},
               description="API sobre fuentes importadas a PostgreSQL. Los datasets de muestra conservan su procedencia.")
@@ -26,6 +27,8 @@ app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin], all
 errores.registrar(app)
 for r in (sesion.router, sesion.auth_router, tramites.router, asignaciones.router, eps.router, documentos.router, publico.router, asistente.router, finanzas.router, seguimiento.router):
     app.include_router(r)
+
+registrar_version_qa(app, settings.app_env)
 
 _cargas_pdf = Semaphore(2)
 
