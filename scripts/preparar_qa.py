@@ -15,11 +15,17 @@ CATALOGOS = {"seguridad.rol", "seguridad.permiso", "seguridad.rol_permiso", "seg
              "public.interviniente_documental", "public.procedimiento_portal"}
 DDL = {"CreateStmt", "CreateSchemaStmt", "IndexStmt", "AlterTableStmt", "CreateFunctionStmt",
        "CreateTrigStmt", "ViewStmt", "CommentStmt", "GrantStmt", "DoStmt"}
+INCLUDES = ["\\ir migraciones/20261215_revocacion_oidc.sql",
+            "\\ir migraciones/20261215_rol_worker.sql"]
 
 
-def exportar():
+def exportar(destino: Path | None = None):
     fuente = (ROOT / "sql/yakukhipu_final.sql").read_text(encoding="utf-8-sig")
-    bloques = re.split(r"(?m)^-- FUENTE: (.+)\r?\n", fuente)
+    includes = re.findall(r"(?m)^\\ir [^\r\n]+", fuente)
+    if includes != INCLUDES:
+        raise ValueError("Cambió la lista de migraciones del instalador; revisar el exportador QA.")
+    fuente_sql = re.sub(r"(?m)^\\ir [^\r\n]+\r?\n?", "", fuente)
+    bloques = re.split(r"(?m)^-- FUENTE: (.+)\r?\n", fuente_sql)
     elegidos = [bloques[i + 1] for i in range(1, len(bloques), 2) if bloques[i].strip() not in OMITIR]
     sentencias = []
     for raw in parse_sql("\n".join(elegidos)):
@@ -34,10 +40,14 @@ def exportar():
         sql = RawStream()(stmt)
         sql = sql.replace("ON DATABASE yakukhipu_final ", "ON DATABASE yakukhipu_qa ")
         sentencias.append(sql)
-    carpeta = ROOT / "sql/local"
-    carpeta.mkdir(parents=True, exist_ok=True)
-    destino = carpeta / "qa_instalacion.json"
+    migracion = (ROOT / "sql/migraciones/20261215_revocacion_oidc.sql").read_text(encoding="utf-8")
+    for raw in parse_sql(migracion):
+        if type(raw.stmt).__name__ in DDL:
+            sentencias.append(RawStream()(raw.stmt))
+    destino = destino or ROOT / "sql/local/qa_instalacion.json"
+    destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(json.dumps({"database": "yakukhipu_qa", "source_sha256": hashlib.sha256(fuente.encode()).hexdigest(),
+        "revocacion_oidc_sha256": hashlib.sha256(migracion.encode()).hexdigest(),
         "sql_statements": sentencias}, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Exportadas {len(sentencias)} sentencias de estructura y catálogos. Sin expedientes, documentos, personas ni sesiones.", flush=True)
     return destino

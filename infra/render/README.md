@@ -18,7 +18,7 @@ El arranque combinado solo admite `APP_ENV=qa`, la base `yakukhipu_qa`, cookies 
 ## Instalación reproducible
 
 1. Crear un proyecto Neon Free en una región compatible con Object Storage; para esta instalación, Virginia (`aws-us-east-1`). Mantener cuentas y secretos independientes de Railway.
-2. Ejecutar `python -m scripts.preparar_qa` localmente. Exporta `sql/local/qa_instalacion.json` a partir del SQL entregable: estructura y catálogos de permisos, sin los datasets, expedientes, documentos o sesiones anteriores. Aplicar las sentencias en una única transacción, solo a una base QA nueva.
+2. Ejecutar `python -m scripts.preparar_qa` localmente. Exporta `sql/local/qa_instalacion.json` a partir del SQL entregable y la migración de revocación OIDC: estructura y catálogos de permisos, sin los datasets, expedientes, documentos o sesiones anteriores. Aplicar las sentencias en una única transacción, solo a una base QA nueva. El rol SQL separado del worker corresponde al despliegue Railway y no se crea en QA.
 3. Crear el usuario de ejecución del portal y concederle el rol técnico `yakukhipu_final_api`; crear una cuenta distinta para Keycloak con acceso de creación a su esquema public. La cuenta propietaria de instalación no se configura en el portal.
 4. Crear un bucket privado y una credencial limitada a lectura/escritura de almacenamiento. Configurar el endpoint, región y direccionamiento path de Neon.
 5. Publicar primero el commit frontend en `qa`; fijar su SHA en `Dockerfile.qa`. Publicar después el backend en `qa`. No actualizar `Dockerfile` ni fusionar a `master` para probar.
@@ -29,6 +29,10 @@ El arranque combinado solo admite `APP_ENV=qa`, la base `yakukhipu_qa`, cookies 
 10. Verificar ingreso y salida, permisos por perfil, carga de un PDF, procesamiento, incorporación y descarga. Comprobar que sobreviven a un reinicio antes de dar el entorno por validado.
 
 ## Actualizaciones y operación
+
+### Actualización IAM de una base QA existente
+
+Antes de integrar el cambio IAM a `qa`, comprobar con la cuenta propietaria que `current_database()` devuelve `yakukhipu_qa`, que existe `seguridad.sesion` y que todavía no existen la columna `oidc_sid` ni la tabla `seguridad.salida_oidc`. Conservar un punto de recuperación comprobado de QA o preparar su recreación desde datos sintéticos. Aplicar una sola vez `sql/migraciones/20261215_revocacion_oidc.sql` con `psql -X -v ON_ERROR_STOP=1 -f sql/migraciones/20261215_revocacion_oidc.sql`, usando la misma conexión QA verificada para la comprobación anterior; no usar la conexión de producción. La migración se ejecuta en una transacción; si falla, investigar antes de desplegar. Confirmar después la columna, la tabla y los permisos del rol `yakukhipu_final_api`. Solo entonces integrar el PR y comprobar `/ready`, ingreso y cierre de sesión. No ejecutar el instalador de cero sobre la base existente.
 
 Los cambios frontend se prueban y se publican en `qa`. Actualizar el pin de `Dockerfile.qa` mediante un cambio backend también en `qa`; Render reconstruye únicamente QA. El workflow del frontend valida los pushes QA, pero solo abre propuestas de actualización productiva cuando la rama es `master`.
 

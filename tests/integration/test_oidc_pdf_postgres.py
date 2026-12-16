@@ -3,6 +3,7 @@ import json
 import asyncio
 import os
 import re
+import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -61,12 +62,14 @@ def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
         assert challenge == transaccion["code_challenge"][0]
         ahora = int(datetime.now(timezone.utc).timestamp())
         token = jwt.encode({"iss": issuer, "sub": "coordinacion-prueba", "aud": cliente, "iat": ahora,
+                            "sid": "sesion-keycloak-integracion",
                             "exp": ahora + 120, "nonce": transaccion["nonce"][0]},
                            privada, algorithm="RS256", headers={"kid": "validacion"})
         return httpx.Response(200, json={"id_token": token, "access_token": "solo-en-proveedor"})
 
     monkeypatch.setattr(oidc, "httpx", SimpleNamespace(HTTPError=httpx.HTTPError,
         Client=lambda **kw: httpx.Client(transport=httpx.MockTransport(proveedor), **kw)))
+    monkeypatch.setattr(oidc, "_claves_salida", lambda *_: {"keys": [publica]})
     monkeypatch.setattr(archivos_pdf, "cliente", lambda: SimpleNamespace(put_object=lambda **kw: None))
 
     async def modelo(mensajes):
@@ -164,6 +167,21 @@ def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
                     salida = web.delete("/api/sesion", headers=cabeceras)
                     assert salida.status_code == 204 and "post_logout_redirect_uri=" in salida.headers["X-Logout-URL"]
                     assert web.get(referencia).status_code == 401
+                    entrada = web.get("/api/auth/login")
+                    transaccion.update(parse_qs(urlsplit(entrada.headers["location"]).query))
+                    callback = f"/api/auth/callback?state={transaccion['state'][0]}&code=prueba"
+                    assert web.get(callback).headers["location"] == "/sunass/expedientes"
+                    ahora = int(time.time())
+                    logout = jwt.encode({"iss": issuer, "aud": cliente, "iat": ahora, "exp": ahora + 120,
+                        "sid": "sesion-keycloak-integracion", "jti": "salida-1",
+                        "events": {oidc.EVENTO_SALIDA: {}}}, privada, algorithm="RS256", headers={"kid": "validacion"})
+                    for _ in range(2):
+                        assert web.post(oidc.BACKCHANNEL, data={"logout_token": logout}).status_code == 204
+                    assert web.get("/api/sesion").status_code == 401
+                    entrada = web.get("/api/auth/login")
+                    transaccion.update(parse_qs(urlsplit(entrada.headers["location"]).query))
+                    callback = f"/api/auth/callback?state={transaccion['state'][0]}&code=prueba"
+                    assert web.get(callback).headers["location"] == "/?acceso=fallido"
             finally:
                 app.dependency_overrides.pop(get_db, None)
         tx.rollback()

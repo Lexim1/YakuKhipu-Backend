@@ -1,5 +1,8 @@
 # Despliegue real de YakuKhipu en Railway
 
+Para actualizar una instalación con Keycloak, seguir el [procedimiento de seguridad IAM](seguridad_iam.md)
+antes de desplegar el backend. Allí se documentan la salida OIDC, la cuenta SQL del worker y las comprobaciones de producción.
+
 Son seis recursos: PostgreSQL de YakuKhipu, PostgreSQL exclusivo de Keycloak,
 Keycloak, un bucket privado y dos servicios del repositorio (portal y worker).
 Este repositorio construye FastAPI, el frontend React y el worker. El Dockerfile
@@ -21,7 +24,8 @@ conectado a `yakukhipu_final`. No uses el instalador completo como migración.
 
 El SQL crea el rol `yakukhipu_final_api` sin LOGIN. Crea una cuenta LOGIN
 separada, miembro de ese rol, para portal y worker. Guarda su contraseña en
-Railway. `DATABASE_URL` debe apuntar por red privada a `yakukhipu_final` y
+Railway para el portal. El worker usa otra cuenta, miembro de `yakukhipu_pdf_worker`.
+`DATABASE_URL` debe apuntar por red privada a `yakukhipu_final` y
 usar `postgresql+psycopg://`.
 
 ## 2. Keycloak
