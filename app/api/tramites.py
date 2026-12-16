@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from collections import Counter
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
@@ -111,7 +112,9 @@ def recepcion(actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db
 def catalogos_recepcion(actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)) -> dict:
     exigir(actor, "recepcion.gestionar")
     eps = db.scalars(select(Eps).order_by(Eps.nombre, Eps.id))
-    empresas = [{"id": e.id, "nombre": e.nombre} for e in eps]
+    usuarios_eps = Counter(db.scalars(select(Usuario.eps_id).where(
+        Usuario.perfil == "eps", Usuario.activo.is_(True))))
+    empresas = [{"id": e.id, "nombre": e.nombre, "usuarios_activos": usuarios_eps[e.id]} for e in eps]
     analistas = []
     if "asignacion.gestionar" in actor.permisos:
         from ..modules.carga_analistas import consultar
