@@ -34,6 +34,19 @@ El arranque combinado solo admite `APP_ENV=qa`, la base `yakukhipu_qa`, cookies 
 
 Antes de integrar el cambio IAM a `qa`, comprobar con la cuenta propietaria que `current_database()` devuelve `yakukhipu_qa`, que existe `seguridad.sesion` y que todavía no existen la columna `oidc_sid` ni la tabla `seguridad.salida_oidc`. Conservar un punto de recuperación comprobado de QA o preparar su recreación desde datos sintéticos. Aplicar una sola vez `sql/migraciones/20261215_revocacion_oidc.sql` con `psql -X -v ON_ERROR_STOP=1 -f sql/migraciones/20261215_revocacion_oidc.sql`, usando la misma conexión QA verificada para la comprobación anterior; no usar la conexión de producción. La migración se ejecuta en una transacción; si falla, investigar antes de desplegar. Confirmar después la columna, la tabla y los permisos del rol `yakukhipu_final_api`. Solo entonces integrar el PR y comprobar `/ready`, ingreso y cierre de sesión. No ejecutar el instalador de cero sobre la base existente.
 
+### Cierre de sesión iniciado en Keycloak
+
+El archivo del realm configura el cierre por backchannel al crearlo. Keycloak conserva un realm existente al iniciar con `--import-realm`. Para actualizarlo, entrar a la consola de **Keycloak QA** y abrir `yakukhipu-qa` → Clients → `yakukhipu-qa-portal` → Settings → Logout settings.
+
+1. Dejar **Front channel logout** desactivado.
+2. Establecer **Backchannel logout URL** en `https://yakukhipu-qa.onrender.com/api/auth/backchannel-logout` y activar **Backchannel logout session required**. Conservar las URI exactas y PKCE S256.
+3. Con el candidato de QA desplegado, iniciar sesión con una cuenta de prueba en dos perfiles de navegador distintos. Confirmar que `GET /api/sesion` funciona en ambos. En la consola de Keycloak, cerrar únicamente una de las sesiones de esa cuenta.
+4. Consultar de nuevo `GET /api/sesion` en ambos perfiles, antes de volver a iniciar sesión. La sesión cerrada debe recibir HTTP 401 y la otra debe seguir activa. Registrar el SHA del backend que publica `/qa/version` y el resultado.
+
+### Error HTTP 502 en QA
+
+Comprobar por separado [la salud del portal](https://yakukhipu-qa.onrender.com/ready) y [los metadatos OIDC](https://yakukhipu-qa-acceso.onrender.com/realms/yakukhipu-qa/.well-known/openid-configuration). Si ambos devuelven 502, consultar [el estado de Render](https://status.render.com/) y revisar si el incidente afecta el plan Free. Tras la recuperación, repetir ambas comprobaciones y verificar `/qa/version` antes de iniciar las pruebas. Si persiste, el propietario del espacio debe revisar Events y Logs del servicio afectado para distinguir un error de despliegue, puertos, arranque, memoria o conexión con Neon.
+
 Los cambios frontend se prueban y se publican en `qa`. Actualizar el pin de `Dockerfile.qa` mediante un cambio backend también en `qa`; Render reconstruye únicamente QA. El workflow del frontend valida los pushes QA, pero solo abre propuestas de actualización productiva cuando la rama es `master`.
 
 Los dos procesos del portal comparten 512 MB en el plan Free: probar primero documentos pequeños y revisar memoria si hay reinicios. Un trabajo interrumpido conserva su estado en PostgreSQL y puede retomarse después del plazo de recuperación de 20 minutos. La revisión humana de los datos extraídos sigue siendo necesaria.
