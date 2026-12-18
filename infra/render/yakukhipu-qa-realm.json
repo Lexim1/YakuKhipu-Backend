@@ -22,10 +22,13 @@
     "standardFlowEnabled": true,
     "directAccessGrantsEnabled": false,
     "serviceAccountsEnabled": false,
+    "frontchannelLogout": false,
     "redirectUris": ["${QA_PORTAL_ORIGIN}/api/auth/callback"],
     "webOrigins": ["${QA_PORTAL_ORIGIN}"],
     "attributes": {
       "pkce.code.challenge.method": "S256",
+      "backchannel.logout.url": "${QA_PORTAL_ORIGIN}/api/auth/backchannel-logout",
+      "backchannel.logout.session.required": "true",
       "post.logout.redirect.uris": "${QA_PORTAL_ORIGIN}/"
     }
   }],
