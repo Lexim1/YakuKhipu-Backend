@@ -178,7 +178,19 @@ def test_recepcion_incorporacion_y_documentos(entorno):
     assert e.client.post('/api/recepcion',json=datos,headers={'Idempotency-Key':'recepcion-1'}).json()['id']==did
     r=e.client.post('/api/recepcion/incorporaciones',json={'documento_id':did,'tramite_id':'caso-a','tipo_actuacion':'respuesta','asignado_a':None,'version':1})
     assert r.status_code==204,r.text
-    assert e.client.get('/api/documentos/'+did+'/contenido').json()['paginas'][0]['texto']==datos['texto']
+    ruta = '/api/documentos/'+did+'/contenido'
+    assert e.client.get(ruta).json()['paginas'][0]['texto']==datos['texto']
+    entrar(e, 'empresa-a')
+    assert e.client.get(ruta).status_code == 404
+    entrar(e)
+    version = e.client.get('/api/tramites/caso-a').json()['version']
+    revisar = e.client.put(f'/api/tramites/caso-a/documentos/{did}/visibilidad',
+                           json={'visibilidad':'partes','motivo':'Revisión expresa','version':version})
+    assert revisar.status_code == 200, revisar.text
+    entrar(e, 'empresa-a')
+    assert e.client.get(ruta).json()['paginas'][0]['texto'] == datos['texto']
+    entrar(e, 'empresa-b')
+    assert e.client.get(ruta).status_code == 404
 
 
 @pytest.mark.parametrize('payload',[{'pregunta':'   ','tramite_id':'caso-a'},{'pregunta':'Estado','tramite_id':'caso-a','perfil':'sunass'}])

@@ -162,7 +162,7 @@ def recibir_pdf(titulo: str = Form(min_length=3,max_length=200), referencia: str
 def recibir(datos: NuevaRecepcion, actor: Actor = Depends(actor_sunass),db: Session = Depends(get_db),
             idempotency_key: str=Header(min_length=3,max_length=80)) -> dict:
     from ..modules.operaciones import recibir_documento
-    return recibir_documento(db,actor,datos.model_dump(),settings.hoy(),idempotency_key)
+    return recibir_documento(db,actor,datos.model_dump(exclude_unset=True),settings.hoy(),idempotency_key)
 
 
 @router.put('/tramites/{tramite_id}/publicacion',response_model=DecisionPublica,summary='Publicar una decisión y sus documentos revisados')

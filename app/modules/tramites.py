@@ -536,7 +536,7 @@ def incorporar_en_tramite(db: Session, actor: Actor, recibido: DocumentoRecibido
             raise Conflicto("El PDF debe terminar de procesarse antes de incorporarlo.")
         paginas = trabajo["paginas"]
     doc=Documento(id=recibido.id,tramite_id=t.id,titulo=recibido.datos['titulo'],referencia=recibido.datos['referencia'],
-                  visibilidad='interna' if tiene_pdf else 'partes', estado_validacion='por_validar',
+                  visibilidad='interna', estado_validacion='por_validar',
                   simulado=bool(recibido.datos.get('simulado')),
                   paginas=len(paginas), archivo="bucket:original" if tiene_pdf else None)
     db.add(doc)
