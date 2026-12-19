@@ -12,11 +12,11 @@ class Documento(Base):
 
     id: Mapped[str] = mapped_column(String(120), primary_key=True)
     tramite_id: Mapped[str] = mapped_column(ForeignKey("tramite.id"), index=True)
-    titulo: Mapped[str] = mapped_column(String(200))
-    referencia: Mapped[str | None] = mapped_column(String(120))      # Oficio 156-2026-SUNASS-DRE
-    visibilidad: Mapped[str] = mapped_column(String(10), default="interna")
-    estado_validacion: Mapped[str] = mapped_column(String(20), default="por_validar")
-    archivo: Mapped[str | None] = mapped_column(String(300))          # ruta relativa a DOCUMENTOS_DIR
+    titulo: Mapped[str] = mapped_column(Text)
+    referencia: Mapped[str | None] = mapped_column(Text)
+    visibilidad: Mapped[str] = mapped_column(Text, default="interna")
+    estado_validacion: Mapped[str] = mapped_column(Text, default="por_validar")
+    archivo: Mapped[str | None] = mapped_column(Text)
     paginas: Mapped[int | None] = mapped_column(Integer)
     simulado: Mapped[bool] = mapped_column(default=False)
 

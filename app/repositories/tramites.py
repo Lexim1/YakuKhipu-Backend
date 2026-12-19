@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
+from ..core.config import settings
 
 from ..core.errores import NoEncontrado
 from ..models import Documento, Fragmento, Publicacion, Tramite, Eps
@@ -20,6 +21,22 @@ from ..auth.permisos import exigir
 PROCEDIMIENTOS = ("CPI", "UFI", "RP")
 
 VISIBLES = {"sunass": {"interna", "partes", "publica"}, "eps": {"partes", "publica"}, "publico": {"publica"}}
+
+
+def empresas_operativas():
+    consulta = select(Eps)
+    if settings.app_env == "production":
+        consulta = consulta.where(Eps.simulado.is_(False))
+    return consulta
+
+
+def excluir_documentos_de_prueba(actor: Actor) -> bool:
+    return actor.perfil == "publico" or settings.app_env == "production"
+
+
+def publicacion_operativa(pub: Publicacion, tramite: Tramite) -> bool:
+    return not (tramite.simulado or pub.resumen.get("simulado") is True
+                or (pub.ficha or {}).get("simulado") is True)
 
 
 def obtener_tramite(db: Session, actor: Actor, tramite_id: str, bloquear: bool = False) -> Tramite:
@@ -38,6 +55,8 @@ def puede_ver(db: Session, actor: Actor, t: Tramite) -> bool:
         return False
     if t.procedimiento not in PROCEDIMIENTOS:
         return False
+    if t.simulado and excluir_documentos_de_prueba(actor):
+        return False
     if actor.perfil == "sunass":
         if actor.rol_id in ("coordinacion_dre", "jefatura_dre"):
             return True
@@ -48,11 +67,13 @@ def puede_ver(db: Session, actor: Actor, t: Tramite) -> bool:
     if actor.perfil == "eps":
         return actor.eps_id is not None and t.eps_id == actor.eps_id
     pub = db.scalars(select(Publicacion).where(Publicacion.tramite_id == t.id)).first()
-    return bool(t.publicable and pub and pub.publicada)
+    return bool(t.publicable and pub and pub.publicada and publicacion_operativa(pub, t))
 
 
 def listar_tramites(db: Session, actor: Actor) -> list[Tramite]:
     consulta = select(Tramite).where(Tramite.procedimiento.in_(PROCEDIMIENTOS),text('tramite.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)')).order_by(Tramite.id)
+    if excluir_documentos_de_prueba(actor):
+        consulta = consulta.where(Tramite.simulado.is_(False))
     if actor.perfil != 'publico' and 'expediente.consultar' not in actor.permisos:
         return []
     if actor.perfil == "eps":
@@ -76,7 +97,8 @@ def listar_tramites(db: Session, actor: Actor) -> list[Tramite]:
 
 def obtener_documento(db: Session, actor: Actor, documento_id: str) -> Documento:
     doc = db.get(Documento, documento_id)
-    if doc is None or doc.visibilidad not in VISIBLES[actor.perfil]:
+    if (doc is None or doc.visibilidad not in VISIBLES[actor.perfil]
+            or (doc.simulado and excluir_documentos_de_prueba(actor))):
         raise NoEncontrado("El documento no existe o no tienes acceso.")
     if not db.execute(text('SELECT presente FROM registro_fuente WHERE canonical_id=:id'),{'id':doc.id}).scalar():
         raise NoEncontrado('El documento no existe o no tienes acceso.')
@@ -86,9 +108,12 @@ def obtener_documento(db: Session, actor: Actor, documento_id: str) -> Documento
 
 def documentos_visibles(db: Session,actor: Actor,tramite_id: str) -> list[Documento]:
     obtener_tramite(db,actor,tramite_id)
-    return list(db.scalars(select(Documento).where(Documento.tramite_id==tramite_id,
+    consulta = select(Documento).where(Documento.tramite_id==tramite_id,
         Documento.visibilidad.in_(VISIBLES[actor.perfil]),
-        text('documento.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)')).order_by(Documento.id)))
+        text('documento.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)'))
+    if excluir_documentos_de_prueba(actor):
+        consulta = consulta.where(Documento.simulado.is_(False))
+    return list(db.scalars(consulta.order_by(Documento.id)))
 
 
 def fragmentos_visibles(db: Session, actor: Actor, tramite_id: str) -> list[Fragmento]:
@@ -99,6 +124,8 @@ def fragmentos_visibles(db: Session, actor: Actor, tramite_id: str) -> list[Frag
                        Documento.visibilidad.in_(VISIBLES[actor.perfil]),
                        text('documento.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)'))
                 .order_by(Fragmento.documento_id, Fragmento.pagina_pdf))
+    if excluir_documentos_de_prueba(actor):
+        consulta = consulta.where(Documento.simulado.is_(False))
     return list(db.scalars(consulta))
 
 
@@ -108,6 +135,7 @@ def publicacion(db: Session, caso_id: str) -> Publicacion:
         raise NoEncontrado("No encontramos esa decisión publicada.")
     t = db.get(Tramite, pub.tramite_id)
     activo = db.execute(text('SELECT presente FROM registro_fuente WHERE canonical_id=:id'),{'id':pub.tramite_id}).scalar()
-    if t is None or t.procedimiento not in PROCEDIMIENTOS or not t.publicable or not activo:
+    if (t is None or t.procedimiento not in PROCEDIMIENTOS or not t.publicable or not activo
+            or not publicacion_operativa(pub, t)):
         raise NoEncontrado("No encontramos esa decisión publicada.")
     return pub

@@ -138,7 +138,7 @@ class Recorrido:
         contenido = generar_pdf(titulo, cifra, escaneo)
         respuesta = self.pedir('coordinacion', 'POST', '/api/recepcion/pdf', 202,
                                data={'titulo': titulo, 'referencia': referencia, 'fecha_documento': self.fecha(dia),
-                                     'eps_id': self.sesiones['eps']['eps_id'], 'simulado': 'true'},
+                                     'eps_id': self.sesiones['eps']['eps_id']},
                                files={'archivo': (clave + '.pdf', contenido, 'application/pdf')})
         did = respuesta.json()['id']
         sha = hashlib.sha256(contenido).hexdigest()
@@ -197,7 +197,7 @@ class Recorrido:
         self.ruta = '/api/tramites/' + nuevo['tramite_id']
         ruta_eps = '/api/eps/tramites/' + nuevo['tramite_id']
         inicial = self.ficha()
-        exigir(inicial['simulado'] and inicial['etapa'] == 'Solicitud', 'El caso no inició como solicitud ficticia')
+        exigir(inicial['simulado'] and inicial['etapa'] == 'Solicitud', 'El servidor QA no aisló el ingreso de prueba')
         texto = self.documento(solicitud, 'jefatura').json()['paginas'][0]['texto']
         exigir(re.search(r'120\s+MEDIDORES', texto, re.I), 'El OCR no recuperó la cifra de control')
         self.registrar('Ingreso y control OCR', expediente=nuevo['tramite_id'])

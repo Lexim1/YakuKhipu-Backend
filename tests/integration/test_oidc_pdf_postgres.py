@@ -29,6 +29,7 @@ from app.schemas.comun import Actor
 
 
 def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
+    monkeypatch.setattr(settings, 'app_env', 'qa')
     url = os.environ.get("VERIFY_DATABASE_URL")
     if not url:
         pytest.skip("Configura VERIFY_DATABASE_URL para integración PostgreSQL.")

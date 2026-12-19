@@ -13,6 +13,8 @@ def test_busqueda_y_carga_con_sql_real_permiso_y_rollback(monkeypatch):
     from app.modules import busqueda_agente,carga_analistas
     from app.auth.sesion import actor_de
     from app.agent import llm
+    from app.core.config import settings
+    monkeypatch.setattr(settings, 'app_env', 'qa')
     async def no_llm(*a,**kw):raise AssertionError('No se permite inferencia')
     monkeypatch.setattr(llm,'completar',no_llm)
     engine=create_engine(url.replace('postgresql://','postgresql+psycopg://',1))
@@ -21,8 +23,11 @@ def test_busqueda_y_carga_con_sql_real_permiso_y_rollback(monkeypatch):
         tx=connection.begin()
         db=Session(bind=connection,join_transaction_mode='create_savepoint',expire_on_commit=False)
         try:
-            eps=list(db.execute(text('SELECT id FROM eps ORDER BY id LIMIT 2')).scalars())
-            assert len(eps)==2
+            eps = [prefix + '-eps-a', prefix + '-eps-b']
+            for empresa in eps:
+                registrar_procedencia(db, empresa, 'a' * 64, '{}')
+                db.execute(text('INSERT INTO eps(id,nombre,simulado) VALUES (:id,:nombre,true)'),
+                           {'id': empresa, 'nombre': empresa})
             users={}
             for key,role in [('a','analista_srt'),('b','analista_srt'),('c','analista_srt'),('coor','coordinacion_dre'),('eps','eps')]:
                 user=Usuario(id=prefix+'-'+key,nombre_visible='Prueba '+key,perfil='eps' if role=='eps' else 'sunass',rol_id=role,eps_id=eps[0] if role=='eps' else None,activo=True,credenciales_version=1)
@@ -62,5 +67,9 @@ def test_busqueda_y_carga_con_sql_real_permiso_y_rollback(monkeypatch):
             assert any(f['documento_id']==prefix+'-doc-4' and f['tipo']=='indice' and f['pagina_pdf'] is None for r in index['items'] for f in r['fuentes'])
             db.execute(text('UPDATE registro_fuente SET presente=false WHERE canonical_id=:id'),{'id':prefix+'-doc-1'});db.flush()
             assert busqueda_agente.buscar(db,coordinator,'reservadohiperion')['items']==[]
+            monkeypatch.setattr(settings, 'app_env', 'production')
+            assert busqueda_agente.buscar(db, company, 'abrazaderas')['items'] == []
+            assert all(c['carga_activa'] == 0 for c in carga_analistas.consultar(db,coordinator)
+                       if c['id'].startswith(prefix))
         finally:db.close();tx.rollback()
     engine.dispose()

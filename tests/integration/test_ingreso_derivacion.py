@@ -17,6 +17,7 @@ def test_ingreso_derivacion_y_citas(procedimiento, asignar_al_registrar, monkeyp
     from app.main import app
     from app.core.config import settings
     monkeypatch.setattr(settings, "secret_key", "clave-integracion-ingresos-aislada-de-32-caracteres")
+    monkeypatch.setattr(settings, "app_env", "qa")
     monkeypatch.setattr(settings, "portal_origin", "https://test.local")
     from app.auth import sesion
     from app.models import Usuario
@@ -43,7 +44,7 @@ def test_ingreso_derivacion_y_citas(procedimiento, asignar_al_registrar, monkeyp
             actor = sesion.actor_de(coordinacion, db)
             documento = recibir_documento(db, actor, dict(titulo="Ingreso de prueba",
                 referencia=uid, fecha_documento=date(2026, 1, 1), eps_id=eps_id,
-                texto="Documento recibido: el proyecto contempla 120 medidores.", simulado=True), date.today(), uid)
+                texto="Documento recibido: el proyecto contempla 120 medidores."), date.today(), uid)
             with TestClient(app, base_url="https://test.local", headers={"Origin": "https://test.local"}) as client:
                 cuerpo = dict(documento_id=documento["id"], procedimiento=procedimiento,
                               fecha_ingreso="2026-01-02")

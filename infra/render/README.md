@@ -78,6 +78,8 @@ Las contraseñas se consultan en Render, servicio `yakukhipu-qa-acceso`, Environ
 
 ## Validación repetible
 
+Los formularios de recepción registran ingresos operativos. El servidor identifica como datos de prueba los ingresos de `APP_ENV=qa`, con procedencia `sintetico`. La consulta pública los excluye y producción también los excluye de expedientes, documentos y bandeja. Las marcas históricas se conservan para no cambiar la procedencia de registros existentes. Este cambio de aplicación no modifica el esquema ni requiere ejecutar el instalador SQL sobre una base instalada.
+
 El recorrido integral de backend usa el portal, Keycloak, el worker y el almacenamiento del QA oficial. Crea un expediente **ficticio y sin publicar**. Usa cuatro sesiones OIDC separadas para recibir, asignar, requerir, responder, verificar, registrar el informe y resolver. Comprueba el OCR de una página, la integridad de las descargas, el rechazo de una versión obsoleta y la ausencia de vencimiento sin notificación y calendario acreditados.
 
 Con las dependencias de `infra/render/requirements-validacion.txt`, ejecutar `python -m scripts.validar_ufi_integral_qa --backend SHA_COMPLETO --evidencia RUTA_LOCAL.json`. El SHA se obtiene de `/qa/version`. Introducir las contraseñas QA de forma interactiva. El archivo de evidencia registra el candidato, el resultado, las actuaciones y las huellas de los PDF. Si el candidato cambia o falla un paso, la prueba devuelve un código distinto de cero y conserva el expediente ficticio para diagnóstico. Guardar la evidencia por fuera del repositorio.

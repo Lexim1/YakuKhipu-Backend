@@ -198,4 +198,3 @@ class NuevaRecepcion(BaseModel):
     fecha_documento: date
     eps_id: str = Field(min_length=3,max_length=80)
     texto: str = Field(min_length=1,max_length=100000)
-    simulado: bool = False

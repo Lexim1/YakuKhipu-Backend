@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 
 from ..auth.permisos import exigir
+from ..core.config import settings
 
 
 def ordenar_cargas(filas):
@@ -28,11 +29,11 @@ def consultar(db, actor, tramite_id=None):
               AND t.procedimiento IN ('CPI','UFI','RP') AND EXISTS (
                 SELECT 1 FROM registro_fuente r WHERE r.canonical_id=t.id AND r.presente)
           )::int AS carga_activa,
-          coalesce(bool_or(a.fin IS NULL AND a.tramite_id=:tramite),false) AS asignacion_actual,
-          max(a.inicio) AS ultima_asignacion
+          coalesce(bool_or(a.fin IS NULL AND t.id=:tramite),false) AS asignacion_actual,
+          max(a.inicio) FILTER (WHERE t.id IS NOT NULL) AS ultima_asignacion
         FROM usuario u LEFT JOIN asignacion_tramite a ON a.usuario_id=u.id
-        LEFT JOIN tramite t ON t.id=a.tramite_id
+        LEFT JOIN tramite t ON t.id=a.tramite_id AND (:incluir_muestra OR NOT t.simulado)
         WHERE u.activo AND u.perfil='sunass' AND u.rol_id='analista_srt'
         GROUP BY u.id,u.nombre_visible
-    """), {'tramite': tramite_id}).mappings()
+    """), {'tramite': tramite_id, 'incluir_muestra': settings.app_env != 'production'}).mappings()
     return ordenar_cargas(filas)

@@ -6,7 +6,7 @@ import unicodedata
 from sqlalchemy import select,text
 from sqlalchemy.orm import Session
 
-from ..models import CifraSector, Publicacion, Tramite
+from ..models import Documento, Publicacion, Tramite
 from ..repositories import tramites as repo
 from ..schemas.salidas import DecisionPublica
 
@@ -24,7 +24,12 @@ def _publicadas(db: Session) -> list[Publicacion]:
     consulta = (select(Publicacion).join(Tramite, Tramite.id == Publicacion.tramite_id)
                 .where(Publicacion.publicada.is_(True), Tramite.publicable.is_(True),
                        text('tramite.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)')).order_by(Publicacion.id))
-    return [p for p in db.scalars(consulta) if db.get(Tramite,p.tramite_id).procedimiento in repo.PROCEDIMIENTOS]
+    publicaciones = []
+    for pub in db.scalars(consulta):
+        tramite = db.get(Tramite, pub.tramite_id)
+        if tramite and tramite.procedimiento in repo.PROCEDIMIENTOS and repo.publicacion_operativa(pub, tramite):
+            publicaciones.append(pub)
+    return publicaciones
 
 
 def buscar(db: Session, q: str | None, eps_id: str | None, localidad: str | None, page: int, page_size: int) -> dict:
@@ -37,9 +42,19 @@ def buscar(db: Session, q: str | None, eps_id: str | None, localidad: str | None
             continue
         if localidad and _norm(localidad) not in _norm(r["localidad"]):
             continue
-        items.append(r)
+        items.append((pub.tramite_id, r))
     inicio = (page - 1) * page_size
-    return {"items": items[inicio:inicio + page_size], "total": len(items), "page": page, "page_size": page_size}
+    pagina = items[inicio:inicio + page_size]
+    ids = {doc['id'] for _, decision in pagina for doc in decision['documentos']}
+    autorizados = set()
+    if ids:
+        consulta = select(Documento).where(Documento.id.in_(ids), Documento.visibilidad == 'publica',
+            Documento.simulado.is_(False),
+            text('documento.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)'))
+        autorizados = {(doc.tramite_id, doc.id) for doc in db.scalars(consulta)}
+    for tramite_id, decision in pagina:
+        decision['documentos'] = [doc for doc in decision['documentos'] if (tramite_id, doc['id']) in autorizados]
+    return {"items": [decision for _, decision in pagina], "total": len(items), "page": page, "page_size": page_size}
 
 
 def ficha(db: Session, caso_id: str) -> dict:
@@ -47,7 +62,14 @@ def ficha(db: Session, caso_id: str) -> dict:
     from ..schemas.salidas import FichaDecisionPublica
     from ..auth.sesion import ACTOR_PUBLICO
     from .documentos import enlace
-    salida=FichaDecisionPublica.model_validate({**pub.resumen,**(pub.ficha or {})}).model_dump(mode='json')
+    proyeccion = FichaDecisionPublica.model_validate({**pub.resumen,**(pub.ficha or {})})
+    salida = proyeccion.model_dump(mode='json')
+    for campo in ('solicitado', 'autorizado', 'ejecutado', 'consulta'):
+        dato = salida[campo]
+        if dato and dato.get('simulado') is True:
+            salida[campo] = None
+    salida['impacto'] = [dato for dato in salida['impacto']
+                        if dato.get('simulado') is not True and dato.get('condicion') != 'simulado']
     documentos=repo.documentos_visibles(db,ACTOR_PUBLICO,pub.tramite_id)
     salida['documentos']=[{'id':d.id,'titulo':d.titulo} for d in documentos]
     salida['fuentes']=[{'id':d.id,'titulo':d.titulo,'pagina':None,'articulo':None,'enlace':enlace(d.id,None,True)} for d in documentos]

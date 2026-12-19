@@ -50,6 +50,7 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
         # Las peticiones usan el rol técnico sin privilegios de administración.
         db.execute(text('SET LOCAL ROLE yakukhipu_final_api'))
         monkeypatch.setattr(settings,'secret_key','clave-integracion-aislada-de-al-menos-32-caracteres')
+        monkeypatch.setattr(settings, 'app_env', 'qa')
         app.dependency_overrides[get_db] = lambda: db
         try:
             with TestClient(app) as client:
@@ -82,7 +83,7 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
                 ficha = client.get('/api/tramites/'+tid).json()
                 documento = client.post('/api/recepcion', headers={'Idempotency-Key': prefix},
                     json={'titulo': 'Texto ficticio de acceso', 'referencia': prefix, 'eps_id': eid,
-                          'fecha_documento': date.today().isoformat(), 'texto': 'Respaldo ficticio', 'simulado': True})
+                          'fecha_documento': date.today().isoformat(), 'texto': 'Respaldo ficticio'})
                 assert documento.status_code == 201, documento.text
                 documento_id = documento.json()['id']
                 incorporado = client.post('/api/recepcion/incorporaciones',
@@ -108,6 +109,23 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
                 assert client.get('/api/eps/tramites/' + tid).status_code == 404
                 assert client.get(contenido).status_code == 404
                 assert {t['id'] for t in client.get('/api/eps/tramites').json()['items']} == {otro}
+                login('jefatura_dre')
+                assert db.execute(text('SELECT source_type FROM fuente WHERE id=:id'),
+                                  {'id': documento_id}).scalar_one() == 'sintetico'
+                bandeja = client.post('/api/recepcion', headers={'Idempotency-Key': prefix + '-pendiente'},
+                    json={'titulo': 'Recepción pendiente de QA', 'referencia': prefix, 'eps_id': eid,
+                          'fecha_documento': date.today().isoformat(), 'texto': 'Texto de prueba'})
+                assert bandeja.status_code == 201, bandeja.text
+                pendiente = bandeja.json()['id']
+                assert pendiente in {r['id'] for r in client.get('/api/recepcion').json()['items']}
+                monkeypatch.setattr(settings, 'app_env', 'production')
+                assert client.get('/api/tramites/' + tid).status_code == 404
+                assert client.get(contenido).status_code == 404
+                assert pendiente not in {r['id'] for r in client.get('/api/recepcion').json()['items']}
+                assert eid not in {e['id'] for e in client.get('/api/recepcion/catalogos').json()['empresas']}
+                assert client.post('/api/recepcion/expedientes',
+                    json={'documento_id': pendiente, 'procedimiento': 'UFI',
+                          'fecha_ingreso': date.today().isoformat()}).status_code == 404
         finally:
             app.dependency_overrides.clear()
             db.close()

@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlalchemy import select,text
 from ..auth.permisos import exigir
 from ..core.errores import NoEncontrado
+from ..core.config import settings
 from ..models import Eps
 from ..repositories import tramites as repo
 
@@ -52,8 +53,7 @@ def aggregate(programas,ejecuciones,fondos,nombres,corte):
     return {'total':{'programado':programmed,'ejecutado':executed,'avance_pct':percent(executed,programmed)},
             'ejecucion_trimestral':series,'variacion_trimestral_pct':growth,'fondos':fund_series,'menor_avance':ranking[:6],
             'cobertura':{'proyectos_programados':len(valid_projects),'proyectos_con_ejecucion':len(selected),'eps':len(nombres)},
-            'advertencias':['Datos de muestra D3; no son indicadores oficiales ni acreditan beneficios ejecutados.',
-              'Montos en soles. Programa vigente hasta el año de corte; ejecución acumulada del último reporte por proyecto.',
+            'advertencias':['Montos en soles. Programa vigente hasta el año de corte; ejecución acumulada del último reporte por proyecto.',
               'Las series muestran lo reportado: la ausencia de un reporte no se convierte en cero. Los trimestres con distinta cobertura no se comparan porcentualmente.']}
 
 def scope(db,actor,eps_id=None):
@@ -71,17 +71,26 @@ def load(db,table,ids):
     if not ids:return []
     return [dict(r) for r in db.execute(text(f'''SELECT x.*,r.source_hash,r.datos->>'_origen_archivo' AS archivo_actualizacion,f.source_file
         FROM {table} x JOIN registro_fuente r ON r.canonical_id=x.canonical_id
-        JOIN fuente f ON f.id=r.fuente_id WHERE r.presente AND x.eps_id=ANY(:ids)'''),{'ids':list(ids)}).mappings()]
+        JOIN fuente f ON f.id=r.fuente_id WHERE r.presente AND x.eps_id=ANY(:ids)
+        AND (:incluir_muestra OR f.source_type IN ('caso_real','sistema'))'''),
+        {'ids':list(ids),'incluir_muestra':settings.app_env != 'production'}).mappings()]
 
 def resumen(db,actor,corte,eps_id=None):
     tramites,eps=scope(db,actor,eps_id);names={e.id:e.nombre for e in eps};ids=list(names)
     rows={t:load(db,t,ids) for t in TABLES[:3]}
     result=aggregate(rows['programa_inversion'],rows['ejecucion_inversion'],rows['fondo_inversion'],names,corte)
-    result.update(corte=corte,eps_disponibles=[{'id':e.id,'nombre':e.nombre} for e in eps],fuente='PostgreSQL · registros D3 importados con procedencia',simulado=True)
+    incluir_muestra = settings.app_env != 'production'
+    result.update(corte=corte,eps_disponibles=[{'id':e.id,'nombre':e.nombre} for e in eps],
+                  fuente='PostgreSQL · registros con procedencia',simulado=incluir_muestra)
+    if incluir_muestra:
+        result['advertencias'].insert(0, 'Los registros de muestra D3 no acreditan indicadores oficiales.')
     result['archivos_fuente']=sorted({r['archivo_actualizacion'] or r['source_file'] for values in rows.values() for r in values})
     result['resueltos']=sum(t.fecha_fin is not None and t.fecha_fin.year==corte.year and t.fecha_fin<=corte for t in tramites)
     procedures=db.execute(text('''SELECT p.monto_solicitado FROM procedimiento_fuente p JOIN registro_fuente r ON r.canonical_id=p.canonical_id
-        WHERE r.presente AND p.tramite_id=ANY(:ids)'''),{'ids':[t.id for t in tramites if t.estado not in ('concluido','autorizado','no_autorizado')]}).scalars().all() if tramites else []
+        JOIN fuente f ON f.id=r.fuente_id WHERE r.presente AND p.tramite_id=ANY(:ids)
+        AND (:incluir_muestra OR f.source_type IN ('caso_real','sistema'))'''),
+        {'ids':[t.id for t in tramites if t.estado not in ('concluido','autorizado','no_autorizado')],
+         'incluir_muestra':incluir_muestra}).scalars().all() if tramites else []
     result['monto_solicitado_en_evaluacion']=total(procedures)
     months=defaultdict(int)
     for t in tramites:
@@ -93,9 +102,10 @@ def resumen(db,actor,corte,eps_id=None):
         AND a.fecha_acreditada<=:corte ORDER BY a.fecha_acreditada DESC,a.id DESC LIMIT 8'''),{'ids':tids,'corte':corte}).mappings().all() if tids else []
     result['movimientos']=[dict(r) for r in events]
     stages=db.execute(text('''SELECT h.etapa,avg(h.fecha_fin-h.fecha_inicio) AS dias,count(*) AS registros FROM hito h
-        JOIN registro_fuente r ON r.canonical_id=h.canonical_id WHERE r.presente AND h.tramite_id=ANY(:ids)
+        JOIN registro_fuente r ON r.canonical_id=h.canonical_id JOIN fuente f ON f.id=r.fuente_id
+        WHERE r.presente AND h.tramite_id=ANY(:ids) AND (:incluir_muestra OR f.source_type IN ('caso_real','sistema'))
         AND h.fecha_inicio IS NOT NULL AND h.fecha_fin IS NOT NULL AND h.fecha_fin>=h.fecha_inicio AND h.fecha_fin<=:corte
-        GROUP BY h.etapa ORDER BY dias DESC'''),{'ids':tids,'corte':corte}).mappings().all() if tids else []
+        GROUP BY h.etapa ORDER BY dias DESC'''),{'ids':tids,'corte':corte,'incluir_muestra':incluir_muestra}).mappings().all() if tids else []
     result['demora_por_etapa']=[{'etapa':r['etapa'],'dias':round(float(r['dias']),1),'registros':r['registros']} for r in stages]
     return result
 
@@ -107,6 +117,7 @@ def ficha_eps(db,actor,eps_id,corte):
         data[table]=[r for r in data[table] if r.get('fecha_reporte') and str(r['fecha_reporte'])<=corte.isoformat()]
     for table in ('estado_financiero','meta_gestion'):
         data[table]=[r for r in data[table] if (r.get('anio') or 0)<=corte.year]
-    return {'eps':{'id':eps[0].id,'nombre':eps[0].nombre,'region':eps[0].region},'corte':corte,'simulado':eps[0].simulado,
+    return {'eps':{'id':eps[0].id,'nombre':eps[0].nombre,'region':eps[0].region},'corte':corte,
+            'simulado':settings.app_env != 'production' and eps[0].simulado,
             'tramites':[{'id':t.id,'titulo':t.titulo,'procedimiento':t.procedimiento,'etapa':t.etapa,'estado':t.estado} for t in tramites],
             'datos':data,'nota':'Datos fuente; no implican aprobación, ejecución ni beneficio comprobado.'}

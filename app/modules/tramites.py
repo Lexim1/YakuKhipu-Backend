@@ -17,6 +17,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from ..core.errores import AccesoDenegado, Conflicto, DatosInvalidos, NoEncontrado
 from ..models import Actuacion, Alerta, DocumentoRecibido, Documento, Fragmento, Eps, Tramite, Usuario
+from ..core.config import settings
 from ..models.seguridad import Asignacion
 from ..repositories import tramites as repo
 from ..schemas.comun import Actor
@@ -469,7 +470,9 @@ def listar_recepcion(db: Session) -> list[dict]:
     salida = []
     consulta = select(DocumentoRecibido).where(DocumentoRecibido.incorporado_a.is_(None)).order_by(DocumentoRecibido.id)
     for recibido in db.scalars(consulta):
-        item = {k:v for k,v in recibido.datos.items() if k not in ('texto', 'tiene_pdf')}
+        if settings.app_env == 'production' and recibido.datos.get('simulado') is True:
+            continue
+        item = {k:v for k,v in recibido.datos.items() if k not in ('texto', 'tiene_pdf', 'simulado')}
         texto_clasificacion = recibido.datos.get('texto', '')
         if recibido.datos.get("tiene_pdf"):
             trabajo = estado(db, recibido.id)
@@ -508,7 +511,8 @@ def cambiar_asignacion(db: Session, actor: Actor, t: Tramite, usuario_id: str, m
 def recepcion_pendiente(db: Session, actor: Actor, documento_id: str) -> DocumentoRecibido:
     exigir(actor, "recepcion.gestionar")
     recibido = db.get(DocumentoRecibido, documento_id, with_for_update=True)
-    if recibido is None or recibido.incorporado_a:
+    if (recibido is None or recibido.incorporado_a
+            or (settings.app_env == 'production' and recibido.datos.get('simulado') is True)):
         raise NoEncontrado("El documento ya fue incorporado o no existe.")
     return recibido
 
@@ -527,6 +531,8 @@ def incorporar(db: Session, actor: Actor, datos: dict, hoy: date) -> None:
 
 def incorporar_en_tramite(db: Session, actor: Actor, recibido: DocumentoRecibido, t: Tramite,
                           motivo: str, analista_id: str | None, fecha_ingreso: date | None = None) -> None:
+    if recibido.datos.get('simulado') is True and not t.simulado:
+        raise Conflicto("Un documento de QA o de muestra no se puede incorporar a un expediente operativo.")
     tiene_pdf = recibido.datos.get("tiene_pdf", False)
     paginas = [{"texto": recibido.datos["texto"], "origen": "texto_registrado_mesa_partes"}]
     if tiene_pdf:

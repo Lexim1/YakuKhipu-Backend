@@ -5829,11 +5829,6 @@
             "type": "string",
             "contentMediaType": "application/octet-stream",
             "title": "Archivo"
-          },
-          "simulado": {
-            "type": "boolean",
-            "title": "Simulado",
-            "default": false
           }
         },
         "type": "object",
@@ -7269,11 +7264,6 @@
             "maxLength": 100000,
             "minLength": 1,
             "title": "Texto"
-          },
-          "simulado": {
-            "type": "boolean",
-            "title": "Simulado",
-            "default": false
           }
         },
         "additionalProperties": false,

@@ -49,19 +49,22 @@ def buscar(db, actor, consulta, limite=5):
     # La consulta tsquery se construye solo con tokens alfanuméricos normalizados.
     # Los IDs autorizados y la visibilidad se aplican ANTES de recuperar texto.
     query = '|'.join(terms)
-    params = {'ids':ids,'visibilidades':list(repo.VISIBLES[actor.perfil]),'q':query}
+    params = {'ids':ids,'visibilidades':list(repo.VISIBLES[actor.perfil]),'q':query,
+              'incluir_qa':not repo.excluir_documentos_de_prueba(actor)}
     paginas = list(db.execute(text('''SELECT f.tramite_id,f.documento_id,f.id AS fragmento_id,
         f.pagina_pdf,f.texto,d.titulo,
         ts_rank_cd(to_tsvector('spanish',coalesce(f.texto,'')),to_tsquery('spanish',:q)) AS rango
         FROM fragmento f JOIN documento d ON d.id=f.documento_id AND d.tramite_id=f.tramite_id
         JOIN registro_fuente r ON r.canonical_id=d.id AND r.presente
         WHERE f.tramite_id=ANY(:ids) AND d.visibilidad=ANY(:visibilidades) AND NOT f.requiere_ocr
+        AND (:incluir_qa OR NOT d.simulado)
         AND to_tsvector('spanish',coalesce(f.texto,'')) @@ to_tsquery('spanish',:q)
         ORDER BY rango DESC,f.id LIMIT 80'''),params).mappings())
     indices = list(db.execute(text('''SELECT d.tramite_id,d.id AS documento_id,d.titulo,
         ts_rank_cd(to_tsvector('spanish',coalesce(d.titulo,'')||' '||coalesce(d.referencia,'')),to_tsquery('spanish',:q)) AS rango
         FROM documento d JOIN registro_fuente r ON r.canonical_id=d.id AND r.presente
         WHERE d.tramite_id=ANY(:ids) AND d.visibilidad=ANY(:visibilidades)
+        AND (:incluir_qa OR NOT d.simulado)
         AND to_tsvector('spanish',coalesce(d.titulo,'')||' '||coalesce(d.referencia,'')) @@ to_tsquery('spanish',:q)
         ORDER BY rango DESC,d.id LIMIT 80'''),params).mappings())
     usados = set()

@@ -75,7 +75,7 @@ def main():
             referencia = 'QA-UFI-' + etiqueta.upper() + '-' + str(int(time.time()))
             r = http.post('/api/recepcion/pdf', data={
                 'titulo':'Solicitud UFI — prueba técnica ' + etiqueta, 'referencia':referencia,
-                'fecha_documento':settings.hoy().isoformat(), 'eps_id':'qa:eps-emapa-san-martin', 'simulado':'true'},
+                'fecha_documento':settings.hoy().isoformat(), 'eps_id':'qa:eps-emapa-san-martin'},
                 files={'archivo':('solicitud-qa.pdf', contenido, 'application/pdf')})
             assert r.status_code == 202, (r.status_code, r.text[:500])
             rid = r.json()['id']

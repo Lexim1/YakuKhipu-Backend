@@ -35,7 +35,7 @@ def entorno(monkeypatch):
     monkeypatch.setattr(calidad, 'listar', lambda db, tramites: [])
     monkeypatch.setattr(settings,'secret_key','clave-aislada-de-pruebas-http-de-32-caracteres')
     monkeypatch.setattr(settings,'cache_activa',False)
-    monkeypatch.setattr(settings,'fecha_demo',date(2026,11,22))
+    monkeypatch.setattr(type(settings), 'hoy', lambda self: date(2026, 11, 22))
     monkeypatch.setattr(settings,'min_puntaje',0.0)
     monkeypatch.setattr(datos,'proyeccion',lambda db,t:{'documentos':[],'linea_tiempo':[],'comparador':{'solicitado':None,'autorizado':None,'ejecutado':None},'impacto':None,'plazos':None})
     monkeypatch.setattr(datos,'contexto',lambda db,t:{'eps_id':t.eps_id,'programa_inversion':[]})
@@ -175,6 +175,9 @@ def test_recepcion_incorporacion_y_documentos(entorno):
     r=e.client.post('/api/recepcion',json=datos,headers={'Idempotency-Key':'recepcion-1'})
     assert r.status_code==201,r.text
     did=r.json()['id']
+    assert 'simulado' not in entorno.db.tablas['documento_recibido'][did].datos
+    # Una recepción antigua que almacenó false conserva su clave de idempotencia.
+    entorno.db.tablas['documento_recibido'][did].datos['simulado'] = False
     assert e.client.post('/api/recepcion',json=datos,headers={'Idempotency-Key':'recepcion-1'}).json()['id']==did
     r=e.client.post('/api/recepcion/incorporaciones',json={'documento_id':did,'tramite_id':'caso-a','tipo_actuacion':'respuesta','asignado_a':None,'version':1})
     assert r.status_code==204,r.text
@@ -191,6 +194,57 @@ def test_recepcion_incorporacion_y_documentos(entorno):
     assert e.client.get(ruta).json()['paginas'][0]['texto'] == datos['texto']
     entrar(e, 'empresa-b')
     assert e.client.get(ruta).status_code == 404
+
+
+def test_recepcion_rechaza_campo_retirado_y_pdf_operativo_sigue_aceptado(entorno, monkeypatch):
+    from app.modules import archivos_pdf
+    entrar(entorno)
+    datos = {'titulo': 'Oficio recibido', 'referencia': 'Oficio 123', 'fecha_documento': '2026-11-20',
+             'eps_id': 'eps-a'}
+    documentos = entorno.db.tablas['documento_recibido']
+    almacenados = []
+    def almacenar(archivo):
+        almacenados.append(archivo.read())
+        return {'clave': 'originales/prueba.pdf', 'sha256': 'a' * 64, 'bytes': len(almacenados[-1])}
+    monkeypatch.setattr(archivos_pdf, 'almacenar', almacenar)
+    for valor in (True, False):
+        assert entorno.client.post('/api/recepcion', headers={'Idempotency-Key': 'campo-retirado'},
+            json={**datos, 'texto': 'Documento', 'simulado': valor}).status_code == 422
+        assert entorno.client.post('/api/recepcion/pdf', data={**datos, 'simulado': str(valor)},
+            files={'archivo': ('original.pdf', b'%PDF-1.4', 'application/pdf')}).status_code == 422
+    assert not documentos and not almacenados
+    aceptado = entorno.client.post('/api/recepcion/pdf', data=datos,
+        files={'archivo': ('original.pdf', b'%PDF-1.4', 'application/pdf')})
+    assert aceptado.status_code == 202, aceptado.text
+    assert 'simulado' not in documentos[aceptado.json()['id']].datos
+    assert almacenados == [b'%PDF-1.4']
+
+
+def test_expediente_historico_fuera_de_produccion_y_de_consulta_ciudadana(entorno, monkeypatch):
+    entrar(entorno)
+    publicado = publicar(entorno)
+    entorno.db.get(Publicacion, publicado).ficha = {
+        'autorizado': {'texto': 'Cifra documental'},
+        'ejecutado': {'texto': 'Cifra de muestra', 'simulado': True},
+        'impacto': [{'etiqueta': 'Proyección ficticia', 'condicion': 'simulado'},
+                    {'etiqueta': 'Fuente documental', 'condicion': 'verificado'}],
+    }
+    ficha = entorno.client.get('/api/publico/decisiones/' + publicado).json()
+    assert ficha['autorizado']['texto'] == 'Cifra documental'
+    assert ficha['ejecutado'] is None
+    assert [dato['etiqueta'] for dato in ficha['impacto']] == ['Fuente documental']
+    entorno.db.get(Documento, 'caso-a-publico').simulado = True
+    assert entorno.client.get('/api/publico/decisiones').json()['items'][0]['documentos'] == []
+    assert entorno.client.get('/api/publico/documentos/caso-a-publico/contenido').status_code == 404
+    caso = entorno.db.get(Tramite, 'caso-a')
+    caso.simulado = True
+    assert entorno.client.get('/api/tramites/caso-a').status_code == 404
+    assert 'caso-a' not in {t['id'] for t in entorno.client.get('/api/tramites').json()['items']}
+    assert entorno.client.get('/api/publico/decisiones/' + publicado).status_code == 404
+    assert entorno.client.get('/api/publico/decisiones').json()['items'] == []
+    monkeypatch.setattr(settings, 'app_env', 'qa')
+    assert entorno.client.get('/api/tramites/caso-a').status_code == 200
+    assert entorno.client.get('/api/publico/decisiones/' + publicado).status_code == 404
 
 
 @pytest.mark.parametrize('payload',[{'pregunta':'   ','tramite_id':'caso-a'},{'pregunta':'Estado','tramite_id':'caso-a','perfil':'sunass'}])
