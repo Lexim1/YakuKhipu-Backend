@@ -5,7 +5,7 @@ from datetime import date
 from collections import Counter
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -111,7 +111,7 @@ def recepcion(actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db
 @router.get("/recepcion/catalogos", summary="EPS y analistas activos para recibir y derivar documentos")
 def catalogos_recepcion(actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)) -> dict:
     exigir(actor, "recepcion.gestionar")
-    eps = db.scalars(select(Eps).order_by(Eps.nombre, Eps.id))
+    eps = db.scalars(repo.empresas_operativas().order_by(Eps.nombre, Eps.id))
     usuarios_eps = Counter(db.scalars(select(Usuario.eps_id).where(
         Usuario.perfil == "eps", Usuario.activo.is_(True))))
     empresas = [{"id": e.id, "nombre": e.nombre, "usuarios_activos": usuarios_eps[e.id]} for e in eps]
@@ -139,21 +139,27 @@ def destinos_recepcion(actor: Actor = Depends(actor_sunass), db: Session = Depen
                        "version": t.version} for t in expedientes]}
 
 
-@router.post("/recepcion/pdf", status_code=202, summary="Recibir y encolar un PDF")
+async def validar_campos_pdf(request: Request) -> None:
+    from ..core.errores import DatosInvalidos
+    if "simulado" in await request.form():
+        raise DatosInvalidos("El formulario contiene un campo de recepción retirado.")
+
+
+@router.post("/recepcion/pdf", status_code=202, summary="Recibir y encolar un PDF",
+             dependencies=[Depends(validar_campos_pdf)])
 def recibir_pdf(titulo: str = Form(min_length=3,max_length=200), referencia: str = Form(min_length=2,max_length=120),
                 fecha_documento: date = Form(), eps_id: str = Form(min_length=3,max_length=80),
-                archivo: UploadFile = File(), simulado: bool = Form(default=False),
+                archivo: UploadFile = File(),
                 actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)):
-    from ..models import Eps
     from ..core.errores import DatosInvalidos
     from ..modules.archivos_pdf import almacenar
     from ..modules.operaciones import recibir_documento
     exigir(actor, "recepcion.gestionar")
-    if db.get(Eps, eps_id) is None or fecha_documento > settings.hoy() or len(titulo.strip()) < 3 or len(referencia.strip()) < 2:
+    if not db.scalars(repo.empresas_operativas().where(Eps.id == eps_id)).first() or fecha_documento > settings.hoy() or len(titulo.strip()) < 3 or len(referencia.strip()) < 2:
         raise DatosInvalidos("Revisa la EPS, el título, la referencia y la fecha del documento.")
     pdf = almacenar(archivo.file)
     datos = dict(titulo=titulo.strip(), referencia=referencia.strip(), fecha_documento=fecha_documento,
-                 eps_id=eps_id, texto="", simulado=simulado)
+                 eps_id=eps_id, texto="")
     recibido = recibir_documento(db, actor, datos, settings.hoy(), uuid4().hex, pdf=pdf)
     return {**recibido, "procesamiento_pdf": {"estado": "pendiente", "error": None, "paginas": None}}
 

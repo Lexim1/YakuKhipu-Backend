@@ -4,7 +4,7 @@ from app.models import Eps, Usuario
 
 def test_catalogo_cuenta_usuarios_activos_por_eps_sin_exponer_identidades(entorno):
     e = entorno
-    e.db.add(Eps(id='sin-acceso', nombre='EPS sin acceso', simulado=True))
+    e.db.add(Eps(id='sin-acceso', nombre='EPS sin acceso', simulado=False))
     e.db.add(Usuario(id='inactivo', nombre_visible='Cuenta desactivada', perfil='eps',
                      eps_id='sin-acceso', activo=False, rol_id='eps', credenciales_version=1))
     e.db.add(Usuario(id='interno', nombre_visible='Personal SUNASS', perfil='sunass',

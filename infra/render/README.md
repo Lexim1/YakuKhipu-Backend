@@ -78,6 +78,12 @@ Las contraseñas se consultan en Render, servicio `yakukhipu-qa-acceso`, Environ
 
 ## Validación repetible
 
+Los formularios de recepción registran ingresos operativos. El servidor identifica como datos de prueba los ingresos de `APP_ENV=qa`, con procedencia `sintetico`. La consulta pública los excluye y producción también los excluye de expedientes, documentos y bandeja. Las marcas históricas se conservan para no cambiar la procedencia de registros existentes. Este cambio de aplicación no modifica el esquema ni requiere ejecutar el instalador SQL sobre una base instalada.
+
+El recorrido integral de backend usa el portal, Keycloak, el worker y el almacenamiento del QA oficial. Crea un expediente **ficticio y sin publicar**. Usa cuatro sesiones OIDC separadas para recibir, asignar, requerir, responder, verificar, registrar el informe y resolver. Comprueba el OCR de una página, la integridad de las descargas, el rechazo de una versión obsoleta y la ausencia de vencimiento sin notificación y calendario acreditados.
+
+Con las dependencias de `infra/render/requirements-validacion.txt`, ejecutar `python -m scripts.validar_ufi_integral_qa --backend SHA_COMPLETO --evidencia RUTA_LOCAL.json`. El SHA se obtiene de `/qa/version`. Introducir las contraseñas QA de forma interactiva. El archivo de evidencia registra el candidato, el resultado, las actuaciones y las huellas de los PDF. Si el candidato cambia o falla un paso, la prueba devuelve un código distinto de cero y conserva el expediente ficticio para diagnóstico. Guardar la evidencia por fuera del repositorio.
+
 Con la configuración QA en el entorno y dependencias de `infra/render/requirements-validacion.txt`, ejecutar `python -m scripts.validar_qa`. Comprueba la base, el cliente OIDC, escritura/lectura privada de almacenamiento, recursos públicos y restricciones sin sesión. Adapta la ruta de certificados para Windows o Linux y no llama a IA.
 
 `python -m scripts.probar_recorrido_qa` crea dos expedientes sintéticos con PDF digital y PDF de imagen, comprueba la extracción/OCR por el worker desplegado, la cifra de control 120, incorporación, asignación, descarga íntegra y permisos Analista/EPS. Crea sesiones técnicas propias para esa verificación y nuevos registros QA en cada ejecución; no certifica por sí solo el ingreso por navegador ni la precisión OCR general. El ingreso/salida real de Jefatura se comprobó también por navegador el 15/12/2026.

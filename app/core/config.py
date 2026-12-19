@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     pdf_access_key: str = ""
     pdf_secret_key: str = ""
     pdf_addressing_style: str = "virtual"
-    # Fecha «de hoy» para la demo. Vacía = fecha real. Fijarla hace reproducibles los plazos.
+    # Fecha controlada para desarrollo local.
     fecha_demo: date | None = None
     # Carpeta local con los PDF de los casos (no se sube). Permite abrir el documento citado.
     documentos_dir: Path | None = None
@@ -57,7 +57,9 @@ class Settings(BaseSettings):
     limite_publico_por_hora: int = 30  # preguntas del asistente ciudadano por IP
 
     def hoy(self) -> date:
-        return self.fecha_demo or datetime.now(ZoneInfo('America/Lima')).date()
+        if self.app_env == 'development' and self.fecha_demo is not None:
+            return self.fecha_demo
+        return datetime.now(ZoneInfo('America/Lima')).date()
 
 
 @lru_cache

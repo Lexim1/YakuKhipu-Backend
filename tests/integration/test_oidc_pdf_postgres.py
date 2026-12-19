@@ -24,10 +24,12 @@ from app.core.db import get_db
 from app.main import app
 from app.modules import archivos_pdf
 from app.modules.fuentes import FuentesBD
+from app.modules.operaciones import registrar_procedencia
 from app.schemas.comun import Actor
 
 
 def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
+    monkeypatch.setattr(settings, 'app_env', 'qa')
     url = os.environ.get("VERIFY_DATABASE_URL")
     if not url:
         pytest.skip("Configura VERIFY_DATABASE_URL para integración PostgreSQL.")
@@ -37,6 +39,7 @@ def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
     cliente = "portal"
     for clave, valor in dict(portal_origin=origen, oidc_issuer=issuer, oidc_client_id=cliente,
                              oidc_client_secret="secreto-aislado", cookie_secure=True,
+                             llm_enabled=True, chat_enabled=True,
                              secret_key="clave-de-integracion-aislada-de-32-caracteres").items():
         monkeypatch.setattr(settings, clave, valor)
 
@@ -83,8 +86,13 @@ def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
     with engine.connect() as conexion:
         tx = conexion.begin()
         with Session(bind=conexion, join_transaction_mode="create_savepoint", expire_on_commit=False) as db:
-            tramite, eps, version = db.execute(text("""SELECT id,eps_id,version FROM v_expedientes_portal
-                WHERE estado='en_evaluacion' ORDER BY id LIMIT 1""")).one()
+            eps = db.execute(text("SELECT id FROM eps ORDER BY id LIMIT 1")).scalar_one()
+            tramite, version = 'test-ufi-oidc-pdf', 1
+            registrar_procedencia(db, tramite, '0' * 64, '{}')
+            db.execute(text("""
+                INSERT INTO tramite(id,procedimiento,eps_id,titulo,estado,etapa,responsable,fecha_inicio,simulado)
+                VALUES (:id,'UFI',:eps,'Expediente ficticio','en_evaluacion','Solicitud','Jefatura DRE',CURRENT_DATE,true)
+            """), {'id': tramite, 'eps': eps})
             db.execute(text("""INSERT INTO usuario(id,nombre_visible,perfil,rol_id)
                 VALUES ('test-pdf-oidc','Coordinación de prueba','sunass','coordinacion_dre')"""))
             db.execute(text("""INSERT INTO usuario(id,nombre_visible,perfil,rol_id)

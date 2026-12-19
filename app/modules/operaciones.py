@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from ..models import DocumentoRecibido,Documento,Publicacion,Eps,Tramite
 from ..repositories import tramites as repo
 from ..core.errores import DatosInvalidos,Conflicto
+from ..core.config import settings
 from .tramites import FINALES,PASOS,_nueva,_guardar,incorporar_en_tramite,recepcion_pendiente
 from .publico import proyectar
 from ..auth.permisos import exigir
@@ -15,16 +16,25 @@ from ..auth.permisos import exigir
 def recibir_documento(db,actor,datos,hoy,clave,pdf=None):
     exigir(actor, "recepcion.gestionar")
     if datos['fecha_documento']>hoy: raise DatosInvalidos('La fecha del documento no puede ser futura.')
-    if db.get(Eps,datos['eps_id']) is None: raise DatosInvalidos('La EPS indicada no existe.')
+    if not db.scalars(repo.empresas_operativas().where(Eps.id == datos['eps_id'])).first():
+        raise DatosInvalidos('La EPS indicada no existe en el catálogo operativo.')
     rid='sistema-doc:'+hashlib.sha256(f'{actor.usuario_id}:{clave}'.encode()).hexdigest()[:32]
-    payload={**datos,'fecha_documento':datos['fecha_documento'].isoformat(),'id':rid,'registrado_por':actor.usuario_id}
+    payload={k:v for k,v in datos.items() if k != 'simulado'}
+    payload.update(fecha_documento=datos['fecha_documento'].isoformat(), id=rid, registrado_por=actor.usuario_id)
+    if settings.app_env == 'qa':
+        payload['simulado'] = True
     if pdf:
         payload["tiene_pdf"] = True
     serial=json.dumps(payload,ensure_ascii=False,sort_keys=True)
     previa=db.get(DocumentoRecibido,rid)
     if previa:
-        if previa.datos!=payload: raise Conflicto('La clave de idempotencia ya corresponde a otro documento.')
-        return {k:v for k,v in payload.items() if k!='texto'}
+        # La recepción anterior guardaba false explícito en algunos clientes.
+        datos_previos = dict(previa.datos)
+        if settings.app_env == 'qa' or datos_previos.get('simulado') is False:
+            datos_previos.pop('simulado', None)
+        comparacion = {k:v for k,v in payload.items() if k != 'simulado'}
+        if datos_previos!=comparacion: raise Conflicto('La clave de idempotencia ya corresponde a otro documento.')
+        return {k:v for k,v in payload.items() if k not in ('texto', 'simulado')}
     digest=pdf["sha256"] if pdf else hashlib.sha256(serial.encode()).hexdigest()
     # Solo DML: conserva la procedencia de lo registrado manualmente.
     registrar_procedencia(db, rid, digest, serial)
@@ -34,11 +44,13 @@ def recibir_documento(db,actor,datos,hoy,clave,pdf=None):
         db.execute(text("""INSERT INTO procesamiento_pdf (recepcion_id, clave, sha256, bytes)
             VALUES (:id,:clave,:sha256,:bytes)"""), {"id":rid, **pdf})
     db.commit()
-    return {k:v for k,v in payload.items() if k!='texto'}
+    return {k:v for k,v in payload.items() if k not in ('texto', 'simulado')}
 
 
 def registrar_procedencia(db, rid, digest, serial):
-    db.execute(text("INSERT INTO fuente(id,source_type,source_file,source_hash) VALUES (:id,'sistema','api/recepcion',:hash)"),{'id':rid,'hash':digest})
+    tipo = 'sintetico' if settings.app_env == 'qa' else 'sistema'
+    db.execute(text("INSERT INTO fuente(id,source_type,source_file,source_hash) VALUES (:id,:tipo,'api/recepcion',:hash)"),
+               {'id':rid,'tipo':tipo,'hash':digest})
     db.execute(text('INSERT INTO lote_importacion(id,manifiesto) VALUES (:id,CAST(:datos AS jsonb))'),{'id':rid,'datos':serial})
     db.execute(text('''INSERT INTO registro_fuente(canonical_id,fuente_id,source_record_id,source_hash,lote_id,datos)
         VALUES (:id,:id,:id,:hash,:id,CAST(:datos AS jsonb))'''),{'id':rid,'hash':digest,'datos':serial})
@@ -98,12 +110,15 @@ def revisar_visibilidad(db, actor, tramite_id, documento_id, datos, hoy):
 def publicar_decision(db,actor,tramite_id,datos,hoy):
     exigir(actor, "publicacion.gestionar")
     t=repo.obtener_tramite(db,actor,tramite_id,bloquear=True)
+    if t.simulado:
+        raise Conflicto('El expediente de QA o de muestra no admite publicación.')
     if t.version!=datos['version']: raise Conflicto('El expediente cambió. Actualiza antes de publicar.')
     if t.estado not in FINALES: raise Conflicto('La decisión debe estar registrada antes de publicarla.')
     selected=[]
     for did in dict.fromkeys(datos['documentos_publicos']):
         doc=repo.obtener_documento(db,actor,did)
         if doc.tramite_id!=t.id: raise DatosInvalidos('Un documento seleccionado pertenece a otro expediente.')
+        if doc.simulado: raise Conflicto('Un documento de QA o de muestra no admite publicación.')
         selected.append(doc)
     # La selección explícita de SUNASS acredita la revisión de visibilidad.
     for doc in db.scalars(select(Documento).where(Documento.tramite_id==t.id)):
@@ -115,7 +130,7 @@ def publicar_decision(db,actor,tramite_id,datos,hoy):
         db.add(pub)
     pub.resumen={'id':pub.id,'eps':db.get(Eps,t.eps_id).nombre,'localidad':datos['localidad'],
         'procedimiento':t.procedimiento,'titulo':datos['titulo'],'resumen_ciudadano':datos['resumen_ciudadano'],
-        'estado_publico':'decision_publicada','simulado':t.simulado,'fecha_actualizacion':hoy.isoformat(),
+        'estado_publico':'decision_publicada','fecha_actualizacion':hoy.isoformat(),
         'documentos':[{'id':d.id,'titulo':d.titulo} for d in selected]}
     pub.ficha=None
     pub.publicada=True

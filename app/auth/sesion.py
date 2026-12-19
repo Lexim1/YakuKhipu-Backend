@@ -45,9 +45,10 @@ def revocar_oidc(db: Session, issuer: str, sid: str) -> None:
     parametros = _bloquear_oidc(db, issuer, sid)
     db.execute(text("""INSERT INTO seguridad.salida_oidc(issuer,sid) VALUES (:issuer,:sid)
         ON CONFLICT (issuer,sid) DO NOTHING"""), parametros)
+    # La sesión puede haberse creado después del inicio de la transacción.
     usuarios = db.execute(text("""UPDATE seguridad.sesion
-        SET revocada_en=now(), motivo_revocacion='Cierre notificado por Keycloak'
-        WHERE oidc_issuer=:issuer AND oidc_sid=:sid AND revocada_en IS NULL AND vence>now()
+        SET revocada_en=GREATEST(creada, statement_timestamp()), motivo_revocacion='Cierre notificado por Keycloak'
+        WHERE oidc_issuer=:issuer AND oidc_sid=:sid AND revocada_en IS NULL AND vence>statement_timestamp()
         RETURNING usuario_id"""), parametros).scalars().all()
     for usuario_id in set(usuarios):
         auditar(db, "revocacion", usuario_id)
