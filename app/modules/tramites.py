@@ -34,9 +34,9 @@ PASOS: dict[str, list[tuple[str, str]]] = {
             ("Verifica requisitos TUPA", "Equipo SRT"), ("Evalúa información", "Equipo SRT"),
             ("Informe único", "SRT visa · OAJ y DRE firman"), ("Memo a GG", "DRE"),
             ("Eleva al CD", "Gerencia General"), ("Resolución", "Consejo Directivo")],
-    "RP": [("Inicio", "EPS, DRE y SRT · máx. 30 DH"), ("Evaluación", "Equipo SRT · máx. 60 DH"),
-           ("Difusión aprobada", "GG eleva · CD aprueba"), ("Audiencia pública", "Dirección de Usuarios · máx. 30 DH"),
-           ("Comentarios", "EPS e interesados · hasta 15 DH"), ("Informe, estudio y proyecto final", "Equipo SRT"),
+    "RP": [("Inicio", "EPS, DRE y SRT"), ("Evaluación", "Equipo SRT"),
+           ("Difusión aprobada", "GG eleva · CD aprueba"), ("Audiencia pública", "Dirección de Usuarios"),
+           ("Comentarios", "EPS e interesados"), ("Informe, estudio y proyecto final", "Equipo SRT"),
            ("Firma SRT y memo a GG", "SRT y DRE"), ("Resolución tarifaria", "GG eleva · CD aprueba")],
 }
 ENCABEZADO_FLUJO = {
@@ -45,14 +45,13 @@ ENCABEZADO_FLUJO = {
     "RP": "Flujograma · Revisión periódica (estudio tarifario) · Arts. 45-49 RGT",
 }
 NOTA_FLUJO = {
-    "CPI": "Plazo máximo: 30 días hábiles (Art. 93 RGT). Metas internas del anexo: subsanación TUPA máx. 2 DH · "
-           "información adicional hasta 10 DH · evaluación en SRT 24 DH · firma y decisión (DRE, GG y CD) 5 DH. "
-           "Si no subsana, se cierra el procedimiento.",
+    "CPI": "El anexo E presenta una referencia de 30 días hábiles y metas internas para la subsanación, "
+           "evaluación y decisión. El vencimiento del expediente requiere regla vigente y sustento documental.",
     "UFI": "Plazo máximo: 30 días hábiles (Art. 89 RGT). Metas internas del anexo: subsanación TUPA máx. 2 DH · "
            "información adicional hasta 10 DH · evaluación 24 DH · firma y decisión 5 DH. El informe es único: "
            "SRT visa, OAJ y DRE firman.",
-    "RP": "Metas por etapa del flujograma: inicio 30 DH · evaluación 60 DH · difusión 45 DH desde el día siguiente "
-          "de la publicación en El Peruano · aprobación 60 DH.",
+    "RP": "El anexo D describe el recorrido por etapas. Consulta el plazo acreditado de la etapa y la "
+          "publicación, notificación o resolución que inicia su cómputo.",
 }
 ESTADOS = {"en_evaluacion", "requiere_respuesta", "requiere_subsanacion", "en_consulta", "autorizado",
            "no_autorizado", "concluido"}
@@ -209,7 +208,7 @@ def _puede_registrar(actor: Actor, t: Tramite, tipo: str) -> bool:
     # externas siguen siendo actuaciones de Coordinación/Jefatura DRE.
     if tipo == 'avanzar_paso' and 'acto_externo.registrar' in actor.permisos:
         return True
-    internos = {'CPI': {4, 5, 6}, 'UFI': {4, 5}, 'RP': {2, 6, 7}}
+    internos = {'CPI': {4, 5, 6}, 'UFI': {4, 5}, 'RP': {2, 6}}
     if tipo == 'avanzar_paso' and t.paso_actual + 1 in internos.get(t.procedimiento, set()):
         return 'evaluacion.validar' in actor.permisos
     return ACCIONES.get(tipo) in actor.permisos
@@ -389,6 +388,10 @@ def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: st
         if t.ficha_eps and t.ficha_eps.get("respuesta_informada"):
             ficha = copy.deepcopy(t.ficha_eps)
             ficha["respuesta_informada"]["verificada"] = True
+            if t.procedimiento == "RP" and plazos.ETAPA_RP.get(t.paso_actual) == "difusion":
+                t.estado = act.estado_destino = "en_consulta"
+                ficha.update(estado=t.estado, estado_texto=TEXTO_ESTADO[t.estado],
+                             resumen="La respuesta fue verificada. Continúa la consulta pública.")
             t.ficha_eps = ficha
         if presentacion:
             presentacion["siguiente"] = None
