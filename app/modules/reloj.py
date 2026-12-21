@@ -23,11 +23,24 @@ def calcular(db, tramite, hoy, etapa=None):
     pending={'situacion':'pendiente_de_validacion','dias_usados':None,'dias_totales':None,
              'etapa':etapa,'fecha_limite':None,'regla':None,'fuente':None,
              'validacion':'pendiente_de_validacion','motivo':'Faltan regla, notificación o calendario validados.'}
-    rows=db.execute(text('''SELECT * FROM plazo WHERE tramite_id=:id AND tipo='normativo'
-        AND etapa IS NOT DISTINCT FROM :etapa'''),{'id':tramite.id,'etapa':etapa}).mappings().all()
+    rows=db.execute(text('''SELECT p.*, r.fuente AS fuente_normativa,
+        (r.validada AND r.procedimiento=t.procedimiento AND r.etapa IS NOT DISTINCT FROM p.etapa
+         AND r.calendario='habiles' AND r.dias=p.dias AND r.evento_inicial=p.evento_inicial
+         AND p.fecha_inicio >= r.vigente_desde
+         AND (r.vigente_hasta IS NULL OR p.fecha_inicio <= r.vigente_hasta)
+         AND btrim(r.fuente) <> '') AS regla_aplicable
+        FROM plazo p JOIN tramite t ON t.id=p.tramite_id LEFT JOIN regla_plazo r ON r.id=p.regla_id
+        WHERE p.tramite_id=:id AND p.tipo='normativo'
+        AND p.etapa IS NOT DISTINCT FROM :etapa'''),{'id':tramite.id,'etapa':etapa}).mappings().all()
     if len(rows)!=1: return pending
     p=rows[0]
     if not p['validado'] or not p['fecha_inicio'] or not p['dias']: return {**pending,'motivo':p['motivo'] or pending['motivo']}
+    if not p['regla_aplicable'] or not p['documento_id']:
+        return {**pending,'motivo':'Falta una regla vigente aplicable o el documento del evento inicial.'}
+    if p['evento_inicial'] == 'notificacion' and p['fecha_notificacion'] != p['fecha_inicio']:
+        return {**pending,'motivo':'La fecha inicial debe coincidir con la notificación acreditada.'}
+    if p['evento_inicial'] == 'ingreso' and p['fecha_inicio'] != tramite.fecha_inicio:
+        return {**pending,'motivo':'La regla requiere la fecha de ingreso registrada en el expediente.'}
     if p['fecha_inicio']>(tramite.fecha_fin or hoy):
         return {**pending,'motivo':'El inicio acreditado es posterior a la fecha de evaluación.'}
     susp=db.execute(text('SELECT * FROM suspension WHERE plazo_id=:id'),{'id':p['id']}).mappings().all()
@@ -40,9 +53,10 @@ def calcular(db, tramite, hoy, etapa=None):
             if not doc or doc.tramite_id!=tramite.id:
                 return {**pending,'motivo':'Una evidencia del plazo no pertenece al expediente.'}
     calendar=dict(db.execute(text('SELECT fecha,laborable FROM calendario_dia WHERE validado AND fecha>:inicio ORDER BY fecha'),{'inicio':p['fecha_inicio']}).all())
-    dias=p['dias']+sum(x['dias'] for x in extensions)
+    corte = tramite.fecha_fin or hoy
+    dias=p['dias']+sum(x['dias'] for x in extensions if x['fecha_notificacion'] <= corte)
     try: used,deadline=contar(p['fecha_inicio'],tramite.fecha_fin or hoy,dias,calendar,[(x['inicio'],x['fin']) for x in susp])
     except ValueError as exc: return {**pending,'motivo':str(exc)}
     situation='concluido' if tramite.fecha_fin else 'vencido' if used>dias else 'por_vencer' if used>=dias*.75 else 'en_plazo'
     return {**pending,'situacion':situation,'dias_usados':used,'dias_totales':dias,'fecha_limite':deadline.isoformat(),
-            'regla':p['regla'],'fuente':p['fuente_id'],'validacion':'validado','motivo':None}
+            'regla':p['fuente_normativa'],'fuente':p['fuente_id'],'validacion':'validado','motivo':None}

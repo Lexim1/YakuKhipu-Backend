@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import Text, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.db import Base
@@ -11,9 +11,9 @@ class Eps(Base):
     __tablename__ = "eps"
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
-    nombre: Mapped[str] = mapped_column(String(120))
-    region: Mapped[str | None] = mapped_column(String(60))
-    tamano: Mapped[str | None] = mapped_column(String(20))           # Pequeña · Mediana · Grande
+    nombre: Mapped[str] = mapped_column(Text)
+    region: Mapped[str | None] = mapped_column(Text)
+    tamano: Mapped[str | None] = mapped_column(Text)           # Pequeña · Mediana · Grande
     simulado: Mapped[bool] = mapped_column(default=False)
 
 
@@ -22,8 +22,8 @@ class Usuario(Base):
     __tablename__ = "usuario"
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
-    nombre_visible: Mapped[str] = mapped_column(String(120))        # «Especialista SRT»
-    perfil: Mapped[str] = mapped_column(String(10))                  # sunass · eps
+    nombre_visible: Mapped[str] = mapped_column(Text)        # «Especialista SRT»
+    perfil: Mapped[str] = mapped_column(Text)                  # sunass · eps
     eps_id: Mapped[str | None] = mapped_column(ForeignKey("eps.id"))
     activo: Mapped[bool] = mapped_column(default=True)
     rol_id: Mapped[str] = mapped_column(String(30))
