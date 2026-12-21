@@ -377,13 +377,8 @@ def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: st
     elif tipo == "verificar_respuesta":
         pendiente = _presentacion_pendiente(db, t)
         informado = (t.ficha_eps or {}).get('respuesta_informada') or {}
-        if (datos.get('documento_id') or pendiente.documento_id) == informado.get('requerimiento_documento_id'):
-            raise DatosInvalidos('Selecciona el documento de respuesta de la EPS, no el oficio del requerimiento.')
-        if pendiente.fecha_acreditada and fecha < pendiente.fecha_acreditada:
-            raise DatosInvalidos('La verificación no puede ser anterior a la presentación informada por la EPS.')
-        if not pendiente.documento_id:
-            pendiente.documento_id = datos['documento_id']
-        pendiente.verificada = True
+        from .respuestas import verificar_evidencia
+        verificar_evidencia(pendiente, informado, datos, fecha)
         act = _nueva(t, actor, tipo, datos.get("titulo") or "SUNASS verifica la respuesta de la EPS", datos, clave=clave)
         if t.ficha_eps and t.ficha_eps.get("respuesta_informada"):
             ficha = copy.deepcopy(t.ficha_eps)

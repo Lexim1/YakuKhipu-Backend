@@ -17,5 +17,6 @@ def test_instalacion_qa_incluye_revocacion_oidc(tmp_path):
     assert "CREATE TABLE seguridad.salida_oidc" in sql
     assert "REVOKE SELECT ON TABLE seguridad.evento_acceso" in sql
     assert "CREATE ROLE yakukhipu_pdf_worker" not in sql
+    assert "REVOKE DELETE ON TABLE public.tramite, public.documento" in sql
     for sentencia in sentencias:
         parse_sql(sentencia)
