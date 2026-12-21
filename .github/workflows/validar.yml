@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -47,6 +48,11 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -d yakukhipu_final -f tests/integration/base_aislada.sql
           python -m pytest tests/integration -ra
           python -m scripts.probar_actualizacion_aislada
+      - name: Conservar informe de la auditoría de migraciones
+        uses: actions/upload-artifact@v4
+        with:
+          name: auditoria-migraciones
+          path: scripts/salidas/auditoria_migraciones.json
       - name: Restaurar y comparar los recorridos completos
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}

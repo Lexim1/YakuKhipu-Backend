@@ -46,9 +46,10 @@ python -m scripts.exportar_openapi --check
 ```
 
 Para exportar el diccionario usar la misma VERIFY_DATABASE_URL y ejecutar
-`python -m scripts.exportar_diccionario`. `probar_actualizacion_aislada` crea una
-segunda base con nombre único, instala la estructura anterior, aplica las dos
-migraciones y compara cantidades/huella de todos los expedientes antes/después.
+`python -m scripts.exportar_diccionario`. `probar_actualizacion_aislada` crea bases
+con nombres únicos desde el commit histórico fijo 0d6f7e6, aplica las migraciones
+y compara todas las tablas y secuencias. También comprueba backfill, inconsistencias
+previas, timeout de bloqueo y recuperación anterior; véase `auditoria_pruebas_migracion.md`.
 Requiere que el clúster ya tenga los roles globales de la instalación inicial;
 reutiliza esos roles sin recrearlos. No borra una base existente.
 
