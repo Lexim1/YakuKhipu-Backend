@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import JSON, ForeignKey, String, Text
+from sqlalchemy import BigInteger, JSON, Computed, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.db import Base
@@ -23,13 +23,14 @@ class DocumentoRecibido(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     datos: Mapped[dict] = mapped_column(JSON)
+    eps_id: Mapped[str | None] = mapped_column(Text, Computed("datos->>'eps_id'", persisted=True), ForeignKey("eps.id"))
     incorporado_a: Mapped[str | None] = mapped_column(ForeignKey("tramite.id"))
 
 
 class Alerta(Base):
     __tablename__ = "alerta"
 
-    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     tramite_id: Mapped[str | None] = mapped_column(ForeignKey("tramite.id"))
     datos: Mapped[dict] = mapped_column(JSON)
     atendida: Mapped[bool] = mapped_column(default=False)
@@ -38,5 +39,5 @@ class Alerta(Base):
 class CifraSector(Base):
     __tablename__ = "cifra_sector"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     datos: Mapped[dict] = mapped_column(JSON)
