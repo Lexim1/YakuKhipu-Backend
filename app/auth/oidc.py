@@ -9,6 +9,7 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
+from httpx import Timeout, TransportError
 from sqlalchemy import text
 
 from ..core.config import settings
@@ -21,6 +22,55 @@ CALLBACK = "/api/auth/callback"
 BACKCHANNEL = "/api/auth/backchannel-logout"
 EVENTO_SALIDA = "http://schemas.openid.net/event/backchannel-logout"
 _bloqueo_claves_salida = Lock()
+
+# Metadatos y claves públicas del proveedor se recuerdan unos minutos: el ingreso no debe
+# depender de tres consultas seguidas a un Keycloak que puede estar despertando.
+VIGENCIA_CACHE = 600
+_ESTADOS_TRANSITORIOS = (502, 503, 504)
+_cache = {}
+_bloqueo_cache = Lock()
+
+
+def limpiar_cache():
+    with _bloqueo_cache:
+        _cache.clear()
+    _claves_salida.cache_clear()
+
+
+def _plazo():
+    return Timeout(settings.oidc_timeout, connect=settings.oidc_connect_timeout)
+
+
+def _recordar(clave, obtener, refrescar=False):
+    """Devuelve el valor vigente; si el proveedor falla, conserva el último válido."""
+    with _bloqueo_cache:
+        previo = _cache.get(clave)
+    if previo and not refrescar and previo[0] > time.monotonic():
+        return previo[1]
+    try:
+        valor = obtener()
+    except (httpx.HTTPError, TransportError):
+        if previo:
+            return previo[1]
+        raise
+    with _bloqueo_cache:
+        _cache[clave] = (time.monotonic() + VIGENCIA_CACHE, valor)
+    return valor
+
+
+def _obtener_json(http, url):
+    """GET idempotente con un reintento ante cortes o estados transitorios (502/503/504)."""
+    for intento in (1, 2):
+        try:
+            response = http.get(url)
+            if response.status_code in _ESTADOS_TRANSITORIOS and intento == 1:
+                time.sleep(1)
+                continue
+            response.raise_for_status()
+            return response.json()
+        except TransportError:
+            if intento == 2:
+                raise
 
 
 def huella(valor):
@@ -45,23 +95,46 @@ def segura(url):
     return url
 
 
-def metadata(http):
+def metadata(http, refrescar=False):
     issuer = settings.oidc_issuer
-    response = http.get(issuer.rstrip("/") + "/.well-known/openid-configuration")
-    response.raise_for_status()
-    data = response.json()
-    if data["issuer"] != issuer:
-        raise ValueError("Emisor inesperado")
-    return data
+
+    def cargar():
+        data = _obtener_json(http, issuer.rstrip("/") + "/.well-known/openid-configuration")
+        if data["issuer"] != issuer:
+            raise ValueError("Emisor inesperado")
+        return data
+    return _recordar(("metadata", issuer), cargar, refrescar)
+
+
+def claves_publicas(http, data, refrescar=False):
+    uri = segura(data["jwks_uri"])
+    return _recordar(("jwks", uri), lambda: _obtener_json(http, uri), refrescar)
+
+
+def _validar_con_claves(http, data, token, nonce):
+    """Valida con las claves recordadas; si Keycloak rotó claves, las vuelve a pedir una vez."""
+    try:
+        return validar(token, claves_publicas(http, data), nonce)
+    except jwt.InvalidSignatureError:
+        pass
+    except ValueError as error:
+        if str(error) != "Clave de firma desconocida":
+            raise
+    return validar(token, claves_publicas(http, data, refrescar=True), nonce)
 
 
 def iniciar(db, respuesta):
     cliente_configurado()
     state, navegador, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
     try:
-        with httpx.Client(timeout=8) as http:
-            endpoint = segura(metadata(http)["authorization_endpoint"])
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        with httpx.Client(timeout=_plazo()) as http:
+            data = metadata(http)
+            endpoint = segura(data["authorization_endpoint"])
+            try:
+                claves_publicas(http, data)  # deja listas las claves para el retorno
+            except (httpx.HTTPError, TransportError, ValueError, KeyError, TypeError):
+                pass
+    except (httpx.HTTPError, TransportError, ValueError, KeyError, TypeError):
         raise ServicioNoDisponible("El proveedor de acceso no está disponible.") from None
     db.execute(text("DELETE FROM seguridad.oidc_transaccion WHERE vence <= now()"))
     db.execute(text("""INSERT INTO seguridad.oidc_transaccion (estado_hash, navegador_hash, nonce, verifier)
@@ -88,18 +161,17 @@ def procesar(db, state, navegador, code):
     if not fila:
         raise SinSesion("El inicio de sesión venció. Vuelve a intentarlo.")
     try:
-        with httpx.Client(timeout=8) as http:
+        with httpx.Client(timeout=_plazo()) as http:
             data = metadata(http)
+            # El código de autorización es de un solo uso: este POST no se reintenta.
             response = http.post(segura(data["token_endpoint"]), auth=(settings.oidc_client_id,
                                  settings.oidc_client_secret), data=dict(grant_type="authorization_code",
                                  code=code, redirect_uri=settings.portal_origin.rstrip("/") + CALLBACK,
                                  code_verifier=fila.verifier))
             response.raise_for_status()
             token = response.json()["id_token"]
-            response = http.get(segura(data["jwks_uri"]))
-            response.raise_for_status()
-            claims = validar(token, response.json(), fila.nonce)
-    except httpx.HTTPError:
+            claims = _validar_con_claves(http, data, token, fila.nonce)
+    except (httpx.HTTPError, TransportError):
         raise ServicioNoDisponible("No se pudo contactar al proveedor de acceso.") from None
     except (jwt.PyJWTError, ValueError, KeyError, TypeError):
         raise SinSesion("El proveedor no devolvió una identidad válida.") from None

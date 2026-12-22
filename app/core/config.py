@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     oidc_issuer: str = ""
     oidc_client_id: str = ""
     oidc_client_secret: str = ""
+    # Keycloak en planes gratuitos puede tardar en despertar: se espera más que una API normal.
+    oidc_timeout: float = 30.0
+    oidc_connect_timeout: float = 10.0
     portal_origin: str = ""
     pdf_bucket: str = ""
     pdf_endpoint: str = ""

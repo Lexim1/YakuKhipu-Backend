@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import oidc, sesion
 from ..core.config import settings
 from ..core.db import get_db
-from ..core.errores import ErrorNegocio
+from ..core.errores import ErrorNegocio, ServicioNoDisponible
 from ..models import Eps, Usuario
 from ..schemas.salidas import Sesion
 
@@ -26,7 +26,13 @@ LOG = logging.getLogger("uvicorn.error")
 @auth_router.get("/login")
 def login_oidc(db: Session = Depends(get_db)):
     respuesta = RedirectResponse("/", status_code=303, headers={"Cache-Control":"no-store"})
-    oidc.iniciar(db, respuesta)
+    try:
+        oidc.iniciar(db, respuesta)
+    except ServicioNoDisponible:
+        # Evita mostrar un JSON 503: vuelve al portal. El motivo no filtra datos y conserva el
+        # valor «fallido» que ya interpreta el frontend.
+        LOG.warning("Proveedor OIDC no disponible al iniciar el ingreso")
+        respuesta.headers["location"] = "/?acceso=fallido&motivo=proveedor"
     return respuesta
 
 
@@ -39,6 +45,11 @@ def callback_oidc(request: Request, state: str = "", code: str = "", db: Session
         usuario, issuer, sid = oidc.procesar(db, state, request.cookies.get(oidc.TRANSACCION, ""), code)
         sesion.cerrar(respuesta, request, db)
         sesion.abrir(respuesta, usuario, db, oidc_issuer=issuer, oidc_sid=sid)
+    except ServicioNoDisponible:
+        # Keycloak no respondió a tiempo: no significa que la cuenta o la clave sean incorrectas.
+        db.rollback()
+        LOG.warning("Proveedor OIDC no disponible al completar el ingreso")
+        respuesta.headers["location"] = "/?acceso=fallido&motivo=proveedor"
     except ErrorNegocio:
         db.rollback()
         # El borde debe limitar la frecuencia. No registrar parámetros ni cookies.
