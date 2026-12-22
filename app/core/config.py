@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:5173"
     secret_key: str = "cambiar-en-env"
     oidc_issuer: str = ""
+    oidc_provider: Literal["discovery", "keycloak"] = "discovery"
     oidc_client_id: str = ""
     oidc_client_secret: str = ""
     # Keycloak en planes gratuitos puede tardar en despertar: se espera más que una API normal.
