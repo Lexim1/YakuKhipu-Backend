@@ -263,9 +263,12 @@ class Auditoria:
         exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values, 'Reaplicación no atómica')
         self.migrar(migrated, MIGRACIONES[1])
         exigir(self.esquema(migrated) == schema, 'Permisos no idempotentes')
-        self.migrar(migrated, MIGRACIONES[-1])
+        self.migrar(migrated, '20261223_importes_ds06.sql')
         exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
                'Reaplicar tipos DS06 alteró el esquema o el contenido')
+        self.migrar(migrated, '20261224_duplicados_recepcion.sql')
+        exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
+               'Reaplicar índice de duplicados alteró el esquema o el contenido')
         self.registrar({'caso': 'reaplicacion', 'integridad': '42710 sin cambios', 'permisos': 'idempotente'})
         ds06_invalido = self.crear(self.prefijo+'_ds06_invalido', baseline)
         with self.conectar(ds06_invalido) as db:
@@ -274,7 +277,7 @@ class Auditoria:
             exigir(filas == 1, 'No hay una fila histórica de DS06 para probar')
         datos_invalidos = self.datos(ds06_invalido, original_cols)
         esquema_invalido = self.esquema(ds06_invalido)
-        rechazada = self.migrar(ds06_invalido, MIGRACIONES[-1], check=False)
+        rechazada = self.migrar(ds06_invalido, '20261223_importes_ds06.sql', check=False)
         exigir(rechazada.returncode != 0 and '22018' in rechazada.stderr, 'Se aceptó un importe DS06 inválido')
         exigir(self.esquema(ds06_invalido) == esquema_invalido
                and self.datos(ds06_invalido, original_cols) == datos_invalidos,
