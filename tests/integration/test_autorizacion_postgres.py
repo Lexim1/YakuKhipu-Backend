@@ -117,7 +117,7 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
                                   {'id': documento_id}).scalar_one() == 'sintetico'
                 bandeja = client.post('/api/recepcion', headers={'Idempotency-Key': prefix + '-pendiente'},
                     json={'titulo': 'Recepción pendiente de QA', 'referencia': prefix, 'eps_id': eid,
-                          'fecha_documento': date.today().isoformat(), 'texto': 'Texto de prueba'})
+                          'fecha_documento': hoy.isoformat(), 'texto': 'Texto de prueba'})
                 assert bandeja.status_code == 201, bandeja.text
                 pendiente = bandeja.json()['id']
                 assert pendiente in {r['id'] for r in client.get('/api/recepcion').json()['items']}
@@ -128,7 +128,7 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
                 assert eid not in {e['id'] for e in client.get('/api/recepcion/catalogos').json()['empresas']}
                 assert client.post('/api/recepcion/expedientes',
                     json={'documento_id': pendiente, 'procedimiento': 'UFI',
-                          'fecha_ingreso': date.today().isoformat()}).status_code == 404
+                          'fecha_ingreso': hoy.isoformat()}).status_code == 404
         finally:
             app.dependency_overrides.clear()
             db.close()
