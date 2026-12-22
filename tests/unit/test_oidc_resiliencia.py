@@ -2,6 +2,8 @@
 import json
 import time
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import Mock
 
 import httpx
 import jwt
@@ -23,7 +25,8 @@ DESTINO_PROVEEDOR = "/?acceso=fallido&motivo=proveedor"
 
 @pytest.fixture(autouse=True)
 def proveedor_configurado(monkeypatch):
-    for clave, valor in dict(oidc_issuer=ISSUER, oidc_client_id=CLIENTE, oidc_client_secret="secreto",
+    for clave, valor in dict(oidc_issuer=ISSUER, oidc_provider="discovery",
+                             oidc_client_id=CLIENTE, oidc_client_secret="secreto",
                              portal_origin=ORIGEN, cookie_secure=True,
                              secret_key="clave-de-prueba-de-32-caracteres-o-mas").items():
         monkeypatch.setattr(settings, clave, valor)
@@ -151,6 +154,43 @@ def test_ingreso_con_keycloak_caido_vuelve_al_portal_con_aviso(monkeypatch):
     monkeypatch.setattr(oidc, "iniciar", caido)
     r = web().get("/api/auth/login")
     assert r.status_code == 303 and r.headers["location"] == DESTINO_PROVEEDOR
+
+
+def test_ingreso_a_keycloak_redirige_sin_esperar_discovery_ni_claves(monkeypatch):
+    monkeypatch.setattr(settings, "oidc_provider", "keycloak")
+    http = Mock(side_effect=AssertionError("El inicio de Keycloak no debe pedir metadatos"))
+    monkeypatch.setattr(oidc, "httpx", SimpleNamespace(Client=http))
+    db = Mock()
+    cliente = web()
+    app.dependency_overrides[get_db] = lambda: db
+
+    r = cliente.get("/api/auth/login")
+
+    assert r.status_code == 303
+    destino = urlsplit(r.headers["location"])
+    assert destino._replace(query="").geturl() == ISSUER + "/protocol/openid-connect/auth"
+    consulta = parse_qs(destino.query)
+    assert consulta["client_id"] == [CLIENTE]
+    assert consulta["response_type"] == ["code"]
+    assert consulta["redirect_uri"] == [ORIGEN + oidc.CALLBACK]
+    assert consulta["code_challenge_method"] == ["S256"]
+    assert consulta["code_challenge"][0]
+    datos = db.execute.call_args.args[1]
+    assert datos["estado"] == oidc.huella(consulta["state"][0])
+    assert datos["nonce"] == consulta["nonce"][0]
+    db.commit.assert_called_once_with()
+    http.assert_not_called()
+    cookie = r.headers["set-cookie"]
+    assert all(atributo in cookie for atributo in ("Secure", "HttpOnly", "SameSite=lax", "Path=" + oidc.CALLBACK))
+
+
+@pytest.mark.parametrize("issuer", ["https://keycloak.example", ISSUER + "?param=valor"])
+def test_ingreso_keycloak_exige_url_de_realm(monkeypatch, issuer):
+    monkeypatch.setattr(settings, "oidc_provider", "keycloak")
+    monkeypatch.setattr(settings, "oidc_issuer", issuer)
+    r = web().get("/api/auth/login")
+    assert r.headers["location"] == DESTINO_PROVEEDOR
+    assert "set-cookie" not in r.headers
 
 
 def test_callback_con_keycloak_lento_se_distingue_de_una_credencial_invalida(monkeypatch):
