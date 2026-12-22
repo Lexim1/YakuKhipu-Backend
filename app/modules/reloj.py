@@ -47,6 +47,11 @@ def calcular(db, tramite, hoy, etapa=None, tipo='normativo'):
         return {**pending,'motivo':'El inicio acreditado es posterior a la fecha de evaluación.'}
     susp=db.execute(text('SELECT * FROM suspension WHERE plazo_id=:id'),{'id':p['id']}).mappings().all()
     extensions=db.execute(text('SELECT * FROM prorroga WHERE plazo_id=:id'),{'id':p['id']}).mappings().all()
+    if p['regla_id']=='rgt-rp-inicio':
+        requerimientos=db.execute(text("""SELECT documento_id FROM actuacion WHERE tramite_id=:id
+            AND tipo='requerir_subsanacion'"""),{'id':tramite.id}).scalars().all()
+        if any(not any(s['validada'] and s['documento_id']==doc for s in susp) for doc in requerimientos):
+            return {**pending,'motivo':'Hay subsanación RP registrada: acredita su notificación e intervalo de suspensión (art. 45.2) antes de calcular el vencimiento.'}
     if any(not x['validada'] for x in [*susp,*extensions]):
         return {**pending,'motivo':'Hay suspensiones o prórrogas pendientes de validación.'}
     for row in [p,*susp,*extensions]:
