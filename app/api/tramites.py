@@ -149,19 +149,44 @@ async def validar_campos_pdf(request: Request) -> None:
              dependencies=[Depends(validar_campos_pdf)])
 def recibir_pdf(titulo: str = Form(min_length=3,max_length=200), referencia: str = Form(min_length=2,max_length=120),
                 fecha_documento: date = Form(), eps_id: str = Form(min_length=3,max_length=80),
+                confirmar_duplicado: bool = Form(default=False),
                 archivo: UploadFile = File(),
+                idempotency_key: str | None = Header(default=None, min_length=3, max_length=80),
                 actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)):
-    from ..core.errores import DatosInvalidos
-    from ..modules.archivos_pdf import almacenar
-    from ..modules.operaciones import recibir_documento
+    from ..core.errores import Conflicto, DatosInvalidos
+    from ..modules import archivos_pdf
+    from ..modules.operaciones import id_recepcion, recibir_documento, verificar_idempotencia_recepcion
     exigir(actor, "recepcion.gestionar")
     if not db.scalars(repo.empresas_operativas().where(Eps.id == eps_id)).first() or fecha_documento > settings.hoy() or len(titulo.strip()) < 3 or len(referencia.strip()) < 2:
         raise DatosInvalidos("Revisa la EPS, el título, la referencia y la fecha del documento.")
-    pdf = almacenar(archivo.file)
+    info = archivos_pdf.inspeccionar(archivo.file)
     datos = dict(titulo=titulo.strip(), referencia=referencia.strip(), fecha_documento=fecha_documento,
                  eps_id=eps_id, texto="")
-    recibido = recibir_documento(db, actor, datos, settings.hoy(), uuid4().hex, pdf=pdf)
-    return {**recibido, "procesamiento_pdf": {"estado": "pendiente", "error": None, "paginas": None}}
+    clave = idempotency_key or uuid4().hex
+    if idempotency_key:
+        rid = id_recepcion(actor.usuario_id, clave)
+        payload = {**datos, "fecha_documento": fecha_documento.isoformat(), "id": rid,
+                   "registrado_por": actor.usuario_id, "tiene_pdf": True}
+        if settings.app_env == "qa":
+            payload["simulado"] = True
+        repetida = verificar_idempotencia_recepcion(db, rid, payload, info["sha256"])
+        if repetida is not None:
+            trabajo = archivos_pdf.estado(db, rid) or {"estado": "pendiente", "error": None, "paginas": None}
+            return {**repetida, "procesamiento_pdf": trabajo}
+    coincidencias = archivos_pdf.duplicados_sha256(db, info["sha256"], eps_id)
+    if coincidencias and not confirmar_duplicado:
+        raise Conflicto(
+            "Ya existe un PDF idéntico cargado para esta EPS. Revisa las coincidencias o confirma el reenvío si corresponde a otro trámite.",
+            coincidencias=coincidencias,
+        )
+    pdf = archivos_pdf.almacenar(archivo.file)
+    try:
+        recibido = recibir_documento(db, actor, datos, settings.hoy(), clave, pdf=pdf)
+    except Exception:
+        archivos_pdf.eliminar_objeto(pdf["clave"])
+        raise
+    trabajo = archivos_pdf.estado(db, recibido["id"]) or {"estado": "pendiente", "error": None, "paginas": None}
+    return {**recibido, "procesamiento_pdf": trabajo}
 
 
 @router.post('/recepcion',status_code=201,response_model=Recepcion,summary='Registrar metadatos y texto recibido por Mesa de Partes')

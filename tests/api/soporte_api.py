@@ -11,6 +11,7 @@ from sqlalchemy.sql import operators
 class Result(list):
     def all(self): return list(self)
     def first(self): return self[0] if self else None
+    def one_or_none(self): return self[0] if len(self) == 1 else (None if not self else (_ for _ in ()).throw(AssertionError('Múltiples filas')))
     def mappings(self): return self
     def scalar(self): return self.first()
 
@@ -69,13 +70,55 @@ class Memoria:
         if desc['expr'] is not model: rows=[self._value(desc['expr'],r) for r in rows]
         return Result(rows)
 
+    def scalar(self, query, params=None):
+        return self.execute(query, params).scalar()
+
     def execute(self,query,params=None):
         if isinstance(query,TextClause):
             sql=str(query)
             if sql.startswith('SELECT presente'): return Result([True])
+            if sql.startswith('SELECT EXISTS(SELECT FROM regla_plazo'): return Result([False])
             if 'FROM plazo p JOIN tramite t' in sql or 'FROM procedimiento_fuente' in sql: return Result()
             if sql.startswith('SELECT DISTINCT etapa,tipo FROM plazo WHERE'): return Result()
             if sql.startswith('SELECT etapa FROM plazo WHERE'): return Result()
+            if sql.startswith('INSERT INTO procesamiento_pdf'):
+                self.tablas['procesamiento_pdf'][params['id']] = {
+                    'recepcion_id': params['id'], 'clave': params['clave'], 'sha256': params['sha256'],
+                    'bytes': params['bytes'], 'estado': 'pendiente', 'error': None, 'paginas': None,
+                }
+                return Result()
+            if sql.startswith('SELECT sha256 FROM procesamiento_pdf WHERE recepcion_id=:id'):
+                fila = self.tablas['procesamiento_pdf'].get(params['id'])
+                return Result([fila['sha256']]) if fila else Result()
+            if 'FROM procesamiento_pdf WHERE recepcion_id=:id' in sql:
+                fila = self.tablas['procesamiento_pdf'].get(params['id'])
+                if not fila:
+                    return Result()
+                if 'paginas->0' in sql:
+                    pags = fila.get('paginas') or []
+                    return Result([pags[0]['texto']]) if pags and fila.get('estado') == 'listo' else Result()
+                pags = fila.get('paginas')
+                return Result([{'estado': fila['estado'], 'error': fila['error'],
+                                'paginas': pags if 'jsonb_array_length' not in sql else (len(pags) if pags is not None else None)}])
+            if 'FROM procesamiento_pdf p JOIN documento_recibido d ON d.id = p.recepcion_id' in sql:
+                coinc = []
+                for rid, fila in self.tablas['procesamiento_pdf'].items():
+                    doc = self.tablas['documento_recibido'].get(rid)
+                    if not doc:
+                        continue
+                    if (fila['sha256'] == params['sha256'] and doc.datos.get('eps_id') == params['eps_id']
+                            and (params.get('excluir') is None or rid != params['excluir'])):
+                        coinc.append({'id': rid, 'titulo': doc.datos.get('titulo'),
+                                      'referencia': doc.datos.get('referencia'),
+                                      'fecha_documento': doc.datos.get('fecha_documento'),
+                                      'incorporado_a': doc.incorporado_a})
+                return Result(coinc[:5])
+            if 'FROM documento d JOIN procesamiento_pdf p ON p.recepcion_id = d.id' in sql:
+                for did, doc in self.tablas['documento'].items():
+                    fila = self.tablas['procesamiento_pdf'].get(did)
+                    if fila and doc.tramite_id == params['tramite_id'] and fila['sha256'] == params['sha256']:
+                        return Result([{'id': did, 'titulo': doc.titulo, 'referencia': doc.referencia}])
+                return Result()
             if sql.startswith('INSERT INTO'): return Result()
             raise AssertionError(f'SQL no sustituido en esta prueba: {sql[:100]}')
         if hasattr(query,'column_descriptions'):

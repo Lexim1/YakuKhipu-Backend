@@ -15,7 +15,8 @@ from pglast import parse_sql
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = '0d6f7e6347698ea7da9e308526fffa2b1415d6e2'
 MIGRACIONES = ('20261216_integridad_expediente.sql', '20261220_permisos_expedientes.sql',
-               '20261222_reglas_rgt.sql', '20261223_importes_ds06.sql')
+               '20261222_reglas_rgt.sql', '20261223_importes_ds06.sql',
+               '20261224_duplicados_recepcion.sql')
 IMPORTES_DS06 = {'depreciacion_amortizacion', 'impuesto_renta'}
 
 

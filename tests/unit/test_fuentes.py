@@ -72,7 +72,8 @@ def test_sintaxis_postgresql_sql_generado():
         "\\ir migraciones/20261216_integridad_expediente.sql\n"
         "\\ir migraciones/20261220_permisos_expedientes.sql\n"
         "\\ir migraciones/20261222_reglas_rgt.sql\n"
-        "\\ir migraciones/20261223_importes_ds06.sql"
+        "\\ir migraciones/20261223_importes_ds06.sql\n"
+        "\\ir migraciones/20261224_duplicados_recepcion.sql"
     )
     for path in [*root.glob('*.sql'),*(root/'local').glob('*.sql'),*(root/'migraciones').glob('*.sql')]:
         content=path.read_text(encoding='utf-8')
