@@ -1,6 +1,19 @@
 from datetime import date
+from decimal import Decimal, InvalidOperation
+import pytest
 from app.modules.finanzas import aggregate,total
 from scripts.importar_d3 import merge_rows
+from scripts.generar_sql import coltype, typed
+
+
+@pytest.mark.parametrize('campo', ['depreciacion_amortizacion', 'impuesto_renta'])
+def test_importes_ds06_preservan_precision_nulo_y_cero(campo):
+    assert coltype(campo) == 'numeric'
+    assert typed(campo, '9223372036854775808.01') == Decimal('9223372036854775808.01')
+    assert typed(campo, '') is None
+    assert typed(campo, '0.0') == Decimal(0)
+    with pytest.raises((ValueError, InvalidOperation)):
+        typed(campo, 'sin dato')
 
 def test_actualizacion_reemplaza_clave_y_conserva_duplicados_para_cuarentena():
     base=[{'id':'a','v':'viejo'},{'id':'b','v':'1'},{'id':'b','v':'2'}]
