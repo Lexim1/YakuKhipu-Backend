@@ -190,6 +190,47 @@ def plazos(tramite_id: str,actor: Actor=Depends(actor_institucional),db: Session
     return FuentesBD(db).consultar_plazo(actor,tramite_id)
 
 
+from datetime import date
+from pydantic import BaseModel,ConfigDict,Field
+
+
+class AcreditarPlazo(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    regla_id:str=Field(min_length=3,max_length=100)
+    documento_id:str=Field(min_length=3,max_length=120)
+    fecha_evento:date
+    dias:int|None=Field(default=None,ge=1,le=120)
+    sustento_condicion:str|None=Field(default=None,min_length=10,max_length=1000)
+    version:int=Field(ge=1)
+
+
+@router.post('/tramites/{tramite_id}/plazos',summary='Acreditar el hecho inicial con una regla RGT versionada')
+def acreditar_plazo(tramite_id:str,datos:AcreditarPlazo,actor:Actor=Depends(actor_sunass),db:Session=Depends(get_db)):
+    from ..modules.registro_plazos import registrar
+    return registrar(db,actor,tramite_id,datos.model_dump(),settings.hoy())
+
+
+from typing import Literal
+
+
+class ExcepcionPlazo(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    tipo:Literal['suspension','prorroga']
+    documento_id:str=Field(min_length=3,max_length=120)
+    inicio:date|None=None
+    fin:date|None=None
+    fecha_solicitud:date|None=None
+    fecha_notificacion:date|None=None
+    dias:int|None=Field(default=None,ge=1,le=120)
+    version:int=Field(ge=1)
+
+
+@router.post('/tramites/{tramite_id}/plazos/{plazo_id}/excepciones',summary='Registrar suspensión o prórroga con sustento documental')
+def excepcion_plazo(tramite_id:str,plazo_id:str,datos:ExcepcionPlazo,actor:Actor=Depends(actor_sunass),db:Session=Depends(get_db)):
+    from ..modules.registro_plazos import excepcion
+    return excepcion(db,actor,tramite_id,plazo_id,datos.model_dump(),settings.hoy())
+
+
 @router.get('/tramites/{tramite_id}/documentos',summary='Documentos visibles para la persona autenticada')
 def documentos(tramite_id: str,actor: Actor=Depends(actor_institucional),db: Session=Depends(get_db)) -> dict:
     from ..modules.documentos import pdf_disponible

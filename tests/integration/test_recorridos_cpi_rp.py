@@ -59,6 +59,8 @@ def portal(monkeypatch):
 
 
 RECORRIDOS = {
+    "UFI": ["Solicitud", "Deriva a SRT", "Asigna equipo", "Verifica requisitos TUPA", "Evalúa información",
+            "Informe único", "Memo a GG", "Eleva al CD", "Resolución"],
     "CPI": ["Solicitud", "Deriva a SRT", "Asigna equipo", "Verifica requisitos TUPA", "Evalúa información",
             "Informe y proyecto de resolución", "Firma SRT y memo a GG", "Resolución"],
     "RP": ["Inicio", "Evaluación", "Difusión aprobada", "Audiencia pública", "Comentarios",
@@ -66,8 +68,9 @@ RECORRIDOS = {
 }
 
 
-@pytest.mark.parametrize("procedimiento", ["CPI", "RP"])
-def test_recorrido_documentado(portal, procedimiento):
+@pytest.mark.parametrize("procedimiento", ["CPI", "UFI", "RP"])
+@pytest.mark.parametrize("cierre", ["autorizado", "no_autorizado", "archivo"])
+def test_recorrido_documentado(portal, procedimiento, cierre):
     clientes, ids, eps = portal
     fecha = "2026-01-16"
 
@@ -114,7 +117,7 @@ def test_recorrido_documentado(portal, procedimiento):
     pasos = RECORRIDOS[procedimiento]
     for numero, titulo in enumerate(pasos[1:], 2):
         doc = incorporar(titulo)
-        internos = {4,5,6} if procedimiento=="CPI" else {2,6}
+        internos = {"CPI": {4,5,6}, "UFI": {4,5}, "RP": {2,6}}[procedimiento]
         if numero not in internos:
             acto("analista","avanzar_paso",doc,403)
         if numero == 2:
@@ -133,6 +136,14 @@ def test_recorrido_documentado(portal, procedimiento):
             avance = acto("analista" if numero in internos else "coor","avanzar_paso",doc)
         assert avance["etapa"] == titulo
         assert avance["flujo"]["pasos"][numero-1]["estado"] == "actual"
+        if cierre == "archivo" and numero == 4:
+            compartir(doc)
+            acto("analista", "cerrar_expediente", doc, 403, detalle="Archivo documentado")
+            archivado = acto("jefe", "cerrar_expediente", doc, detalle="Archivo documentado")
+            assert archivado["estado"] == "concluido"
+            assert enviar("jefe", "GET", ruta+"/acciones")["items"] == []
+            assert enviar("eps", "GET", externa)["siguiente_accion"] is None
+            return
         if procedimiento=="RP" and numero in (4,5):
             assert avance["estado"] == "en_consulta"
         if (procedimiento=="CPI" and numero==4) or (procedimiento=="RP" and numero in {2,5}):
@@ -158,11 +169,46 @@ def test_recorrido_documentado(portal, procedimiento):
     acto("jefe","resolver",doc,422,resultado="autorizado")
     compartir(doc)
     acto("analista","resolver",doc,403,resultado="autorizado")
-    final = acto("jefe","resolver",doc,resultado="autorizado")
-    assert final["estado"] == "autorizado" and all(p["estado"]=="hecho" for p in final["flujo"]["pasos"])
+    final = acto("jefe","resolver",doc,resultado=cierre)
+    assert final["estado"] == cierre and all(p["estado"]=="hecho" for p in final["flujo"]["pasos"])
     assert enviar("eps","GET",externa)["siguiente_accion"] is None
     enviar("otra","GET","/api/documentos/"+doc+"/contenido",404)
     eventos = enviar("jefe","GET",ruta+"/eventos")["items"]
     assert sum(e["tipo"]=="avanzar_paso" for e in eventos) == len(pasos)-1
     assert [e["documento_id"] for e in eventos if e["tipo"]=="resolver"] == [doc]
     assert enviar("jefe","GET",ruta+"/acciones")["items"] == []
+
+
+def test_asignacion_concurrente_y_sesion_independiente(portal):
+    clientes, ids, eps = portal
+    coor = clientes['coor']
+    origen = 'https://portal.test'
+    ref = uuid4().hex
+    recibido = coor.post('/api/recepcion', headers={'Idempotency-Key': ref}, json={
+        'titulo': 'Asignación concurrente', 'referencia': ref, 'eps_id': eps,
+        'fecha_documento': '2026-01-16', 'texto': 'Sustento de aceptación.'})
+    assert recibido.status_code == 201, recibido.text
+    alta = coor.post('/api/recepcion/expedientes', json={'documento_id': recibido.json()['id'],
+        'procedimiento': 'UFI', 'fecha_ingreso': '2026-01-16'})
+    assert alta.status_code == 201, alta.text
+    ruta = '/api/tramites/' + alta.json()['tramite_id']
+    version = coor.get(ruta).json()['version']
+    barrera = Barrier(2)
+    def asignar(rol):
+        barrera.wait(timeout=10)
+        return clientes[rol].post(ruta+'/asignaciones', json={
+            'usuario_id': ids['analista'], 'version': version, 'motivo': 'Revisión técnica'})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        resultados = list(pool.map(asignar, ('coor', 'jefe')))
+    assert sorted(r.status_code for r in resultados) == [201, 409]
+    with Session(create_engine(os.environ['VERIFY_DATABASE_URL'])) as db:
+        usuario = db.get(Usuario, ids['coor'])
+        respuesta = Response()
+        sesion.abrir(respuesta, usuario, db)
+        cookie = SimpleCookie(respuesta.headers['set-cookie'])
+        with TestClient(app, base_url=origen, headers={'Origin': origen}) as otra:
+            otra.cookies.set(sesion.COOKIE, cookie[sesion.COOKIE].value)
+            assert otra.get('/api/sesion').status_code == 200
+            assert coor.delete('/api/sesion').status_code == 204
+            assert coor.get('/api/sesion').status_code == 401
+            assert otra.get('/api/sesion').status_code == 200
