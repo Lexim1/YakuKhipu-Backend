@@ -20,6 +20,9 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
     from app.core.config import settings
     from app.modules.operaciones import registrar_procedencia
 
+    hoy=settings.hoy()
+    monkeypatch.setattr(type(settings),'hoy',lambda self:hoy)
+
     engine = create_engine(url.replace('postgresql://','postgresql+psycopg://',1),connect_args={'connect_timeout':5})
     with engine.connect() as connection:
         transaction = connection.begin()
@@ -43,8 +46,8 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
             registrar_procedencia(db, id_tramite, '0' * 64, '{}')
             db.execute(text("""
                 INSERT INTO tramite(id,procedimiento,eps_id,titulo,estado,etapa,responsable,fecha_inicio,simulado)
-                VALUES (:id,'UFI',:empresa,'Expediente ficticio','en_evaluacion','Solicitud','Jefatura DRE',CURRENT_DATE,true)
-            """), {'id': id_tramite, 'empresa': empresa})
+                VALUES (:id,'UFI',:empresa,'Expediente ficticio','en_evaluacion','Solicitud','Jefatura DRE',:hoy,true)
+            """), {'id': id_tramite, 'empresa': empresa,'hoy':hoy})
         version = 1
         db.commit()
         # Las peticiones usan el rol técnico sin privilegios de administración.
@@ -83,7 +86,7 @@ def test_login_asignacion_ambitos_y_logout_postgres(monkeypatch):
                 ficha = client.get('/api/tramites/'+tid).json()
                 documento = client.post('/api/recepcion', headers={'Idempotency-Key': prefix},
                     json={'titulo': 'Texto ficticio de acceso', 'referencia': prefix, 'eps_id': eid,
-                          'fecha_documento': date.today().isoformat(), 'texto': 'Respaldo ficticio'})
+                              'fecha_documento': hoy.isoformat(), 'texto': 'Respaldo ficticio'})
                 assert documento.status_code == 201, documento.text
                 documento_id = documento.json()['id']
                 incorporado = client.post('/api/recepcion/incorporaciones',
