@@ -81,10 +81,9 @@ def calendario(db,actor,datos,hoy):
                {'id':id,'src':datos['fuente'],'hash':digest})
     db.execute(text('INSERT INTO lote_importacion(id,manifiesto) VALUES (:id,CAST(:datos AS jsonb))'),
         {'id':id,'datos':json.dumps({'usuario':actor.usuario_id,'fecha_registro':str(hoy),'fuente':datos['fuente'],'calendario':datos},default=str)})
-    for r in sorted(filas,key=lambda r:r['fecha']):
-        db.execute(text('''INSERT INTO calendario_dia(fecha,laborable,validado,fuente_id) VALUES (:f,:l,true,:id)
-            ON CONFLICT(fecha) DO UPDATE SET laborable=excluded.laborable,validado=true,fuente_id=excluded.fuente_id'''),
-            {'f':r['fecha'],'l':r['laborable'],'id':id})
+    db.execute(text('''INSERT INTO calendario_dia(fecha,laborable,validado,fuente_id) VALUES (:f,:l,true,:id)
+        ON CONFLICT(fecha) DO UPDATE SET laborable=excluded.laborable,validado=true,fuente_id=excluded.fuente_id'''),
+        [{'f':r['fecha'],'l':r['laborable'],'id':id} for r in sorted(filas,key=lambda r:r['fecha'])])
     db.commit()
     return {'dias_registrados':len(filas),'fuente_id':id}
 

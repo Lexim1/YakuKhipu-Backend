@@ -49,6 +49,9 @@ def test_rp_comentarios_convocatoria_y_variante120_sustentada(portal,monkeypatch
     def crear(regla,**extra):
         return c['jefe'].post(ruta+'/plazos',json={'regla_id':regla,'documento_id':doc,
             'fecha_evento':'2026-01-09','version':c['jefe'].get(ruta).json()['version'],**extra})
+    assert c['analista'].post(ruta+'/plazos',json={'regla_id':'rgt-rp-comentarios-2025','documento_id':doc,
+        'fecha_evento':'2026-01-09','version':c['jefe'].get(ruta).json()['version']}).status_code==403
+    assert crear('rgt-cpi-total').status_code==422
     r=crear('rgt-rp-comentarios-2025')
     assert r.status_code==200,r.text
     assert r.json()['fecha_limite']=='2026-01-30'
@@ -62,6 +65,24 @@ def test_rp_comentarios_convocatoria_y_variante120_sustentada(portal,monkeypatch
     assert r.json()['dias_totales']==120
     assert crear('rgt-rp-aprobacion-2025').status_code==422
     assert crear('rgt-rp-comentarios-2025',fecha_evento='2024-01-01').status_code==422
+
+
+def test_no_admite_documento_ajeno_para_acreditar_un_plazo(portal,monkeypatch):
+    c,tid,doc=preparar(portal,monkeypatch,'RP')
+    owner=create_engine(os.environ['VERIFY_DATABASE_URL'])
+    with owner.connect() as db:
+        otra=db.scalar(text('SELECT eps_id FROM usuario WHERE id=:id'),{'id':portal[1]['otra']})
+    referencia=uuid4().hex
+    r=c['coor'].post('/api/recepcion',headers={'Idempotency-Key':referencia},json={
+        'titulo':'Evidencia ajena','referencia':referencia,'eps_id':otra,'fecha_documento':'2026-01-05','texto':'Otra EPS.'})
+    assert r.status_code==201,r.text
+    ajeno=r.json()['id']
+    assert c['coor'].post('/api/recepcion/expedientes',json={'documento_id':ajeno,'procedimiento':'RP','fecha_ingreso':'2026-01-05'}).status_code==201
+    ruta='/api/tramites/'+tid
+    r=c['jefe'].post(ruta+'/plazos',json={'regla_id':'rgt-rp-comentarios-2025','documento_id':ajeno,
+        'fecha_evento':'2026-01-09','version':c['jefe'].get(ruta).json()['version']})
+    assert r.status_code==422,r.text
+    owner.dispose()
 
 
 def test_oficio_prorroga_unica_y_suspension_documentada(portal,monkeypatch):

@@ -47,6 +47,9 @@ Comprueba:
 
 Los casos de error se ejecutan en clones separados del estado histórico. El
 respaldo recuperado no se utiliza para sobrescribir la base migrada.
+La migración de reglas RGT inserta 14 IDs nuevos previstos. Se comprueba que no
+existían en el origen y se verifican por separado; no se excluye ninguna fila
+anterior de la comparación ni se permite que otras tablas crezcan silenciosamente.
 
 ## Ejecución y límites
 

@@ -21,4 +21,9 @@ ON CONFLICT (id) DO NOTHING;
 GRANT INSERT ON plazo TO yakukhipu_final_api;
 GRANT INSERT ON suspension,prorroga TO yakukhipu_final_api;
 GRANT INSERT,UPDATE ON calendario_dia TO yakukhipu_final_api;
+DO $$ BEGIN
+    IF EXISTS(SELECT FROM pg_roles WHERE rolname='yakukhipu_pdf_worker') THEN
+        GRANT SELECT ON regla_plazo TO yakukhipu_pdf_worker;
+    END IF;
+END $$;
 COMMIT;

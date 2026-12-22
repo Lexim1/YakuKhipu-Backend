@@ -14,7 +14,7 @@ from pglast import parse_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = '0d6f7e6347698ea7da9e308526fffa2b1415d6e2'
-MIGRACIONES = ('20261216_integridad_expediente.sql', '20261220_permisos_expedientes.sql')
+MIGRACIONES = ('20261216_integridad_expediente.sql', '20261220_permisos_expedientes.sql','20261222_reglas_rgt.sql')
 
 
 def exigir(condicion, mensaje):
@@ -137,15 +137,18 @@ class Auditoria:
                 (table_schema,table_name) IN (SELECT schemaname,tablename FROM pg_tables)
                 GROUP BY table_schema,table_name ORDER BY table_schema,table_name""").fetchall()
 
-    def datos(self, base, columnas):
+    def datos(self, base, columnas, excluir_catalogo_nuevo=False):
         resultados = {}
         with self.conectar(base) as db:
             for schema, table, cols in columnas:
                 statement = sql.SQL("""SELECT count(*),encode(sha256(convert_to(coalesce(
                     string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text),''),'UTF8')),'hex')
-                    FROM (SELECT {} FROM {}.{}) t""").format(
-                    sql.SQL(',').join(map(sql.Identifier, cols)), sql.Identifier(schema), sql.Identifier(table))
-                resultados[schema+'.'+table] = list(db.execute(statement).fetchone())
+                    FROM (SELECT {} FROM {}.{} {}) t""").format(
+                    sql.SQL(',').join(map(sql.Identifier, cols)), sql.Identifier(schema), sql.Identifier(table),
+                    sql.SQL('WHERE id <> ALL(%s)') if excluir_catalogo_nuevo and (schema,table)==('public','regla_plazo') else sql.SQL(''))
+                from app.modules.reglas_rgt import POR_ID
+                parametros=(list(POR_ID),) if excluir_catalogo_nuevo and (schema,table)==('public','regla_plazo') else None
+                resultados[schema+'.'+table] = list(db.execute(statement,parametros).fetchone())
             resultados['_secuencias'] = [list(r) for r in db.execute("""SELECT schemaname,sequencename,last_value
                 FROM pg_sequences WHERE schemaname IN ('public','seguridad') ORDER BY 1,2""")]
         return resultados
@@ -223,10 +226,18 @@ class Auditoria:
         self.sembrar(baseline)
         original_cols = self.columnas(baseline)
         antes, anterior = self.datos(baseline, original_cols), self.esquema(baseline)
+        from app.modules.reglas_rgt import POR_ID
+        with self.conectar(baseline) as db:
+            exigir(db.execute('SELECT count(*) FROM regla_plazo WHERE id=ANY(%s)',(list(POR_ID),)).fetchone()[0]==0,
+                   'El origen histórico ya contiene IDs del catálogo; no pueden excluirse de la preservación')
         migrated = self.crear(self.prefijo+'_valida', baseline)
         for migration in MIGRACIONES:
             self.migrar(migrated, migration)
-        exigir(self.datos(migrated, original_cols) == antes, 'Cambió alguna fila o secuencia preexistente')
+        exigir(self.datos(migrated, original_cols,excluir_catalogo_nuevo=True) == antes, 'Cambió alguna fila o secuencia preexistente')
+        with self.conectar(migrated) as db:
+            exigir(db.execute('SELECT count(*) FROM regla_plazo WHERE id=ANY(%s)',(list(POR_ID),)).fetchone()[0]==len(POR_ID),
+                   'No se instaló el catálogo normativo previsto')
+        self.registrar({'caso':'alta_catalogo_prevista','reglas_nuevas':len(POR_ID),'tabla':'public.regla_plazo'})
         self.registrar({'caso': 'preservacion_todas_tablas', 'tablas': len(original_cols), 'datos': antes})
         exigir(self.esquema(migrated) == self.esquema('yakukhipu_final'), 'El esquema actualizado difiere de la instalación nueva candidata')
         self.registrar({'caso': 'equivalencia_instalacion_nueva', 'resultado': 'esquema y ACL idénticos'})

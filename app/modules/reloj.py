@@ -54,7 +54,8 @@ def calcular(db, tramite, hoy, etapa=None, tipo='normativo'):
             doc=db.get(Documento,row['documento_id'])
             if not doc or doc.tramite_id!=tramite.id:
                 return {**pending,'motivo':'Una evidencia del plazo no pertenece al expediente.'}
-    calendar=dict(db.execute(text('SELECT fecha,laborable FROM calendario_dia WHERE validado AND fecha>:inicio ORDER BY fecha'),{'inicio':p['fecha_inicio']}).all())
+    calendar=dict(db.execute(text('''SELECT fecha,laborable FROM calendario_dia WHERE validado AND fecha>:inicio
+        AND fecha<=:horizonte ORDER BY fecha'''),{'inicio':p['fecha_inicio'],'horizonte':p['fecha_inicio']+timedelta(days=3660)}).all())
     corte = tramite.fecha_fin or hoy
     dias=p['dias']+sum(x['dias'] for x in extensions if x['fecha_notificacion'] <= corte)
     try: used,deadline=contar(p['fecha_inicio'],tramite.fecha_fin or hoy,dias,calendar,[(x['inicio'],x['fin']) for x in susp],p['unidad'])

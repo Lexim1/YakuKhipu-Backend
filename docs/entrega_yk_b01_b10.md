@@ -1,5 +1,9 @@
 # Entrega técnica YK-B01 a YK-B10
 
+Este informe conserva el alcance del PR 52. La implementación posterior de reglas
+y metas con las fuentes aportadas se documenta en `plazos_rgt_implementados.md`;
+la ausencia de catálogo descrita aquí corresponde al estado anterior de QA.
+
 Base: QA `0d6f7e6347698ea7da9e308526fffa2b1415d6e2`, incorporando el PR 50
 (`7e4a336`) todavía abierto al comprobar GitHub. Fecha: 21/12/2026.
 La propuesta conserva los commits anteriores; si se integra primero el PR 50,
