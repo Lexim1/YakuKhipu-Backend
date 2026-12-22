@@ -31,6 +31,13 @@ def base():
     engine.dispose()
 
 
+def test_portal_conserva_escrituras_sin_borrar_expedientes(base):
+    for tabla in ('tramite', 'documento'):
+        assert not base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', :t, 'DELETE')"), {'t': tabla})
+        for permiso in ('SELECT', 'INSERT', 'UPDATE'):
+            assert base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', :t, :p)"), {'t': tabla, 'p': permiso})
+
+
 def test_documentos_y_plazos_del_mismo_expediente(base):
     documentos = base.execute(text("""SELECT DISTINCT ON (tramite_id) id,tramite_id FROM documento
         ORDER BY tramite_id,id LIMIT 2""")).all()
