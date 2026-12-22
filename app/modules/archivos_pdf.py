@@ -63,7 +63,7 @@ def eliminar_objeto(clave):
     try:
         cliente().delete_object(Bucket=settings.pdf_bucket, Key=clave)
         return True
-    except (BotoCoreError, ClientError, ServicioNoDisponible) as exc:
+    except (BotoCoreError, ClientError, ServicioNoDisponible, AttributeError) as exc:
         LOG.warning("No se pudo limpiar el PDF huérfano %s: %s", clave, type(exc).__name__)
         return False
 
@@ -74,13 +74,15 @@ def huella_recepcion(db, id_recepcion):
 
 
 def duplicados_sha256(db, sha256, eps_id, *, excluir_id=None):
-    filas = db.execute(text("""SELECT d.id, d.datos->>'titulo' AS titulo, d.datos->>'referencia' AS referencia,
+    filtro_excluir = " AND d.id <> :excluir" if excluir_id else ""
+    params = {"sha256": sha256, "eps_id": eps_id}
+    if excluir_id:
+        params["excluir"] = excluir_id
+    filas = db.execute(text(f"""SELECT d.id, d.datos->>'titulo' AS titulo, d.datos->>'referencia' AS referencia,
         d.datos->>'fecha_documento' AS fecha_documento, d.incorporado_a
         FROM procesamiento_pdf p JOIN documento_recibido d ON d.id = p.recepcion_id
-        WHERE p.sha256 = :sha256 AND d.datos->>'eps_id' = :eps_id
-          AND (:excluir IS NULL OR d.id <> :excluir)
-        ORDER BY p.creado DESC LIMIT 5"""),
-        {"sha256": sha256, "eps_id": eps_id, "excluir": excluir_id}).mappings().all()
+        WHERE p.sha256 = :sha256 AND d.datos->>'eps_id' = :eps_id{filtro_excluir}
+        ORDER BY p.creado DESC LIMIT 5"""), params).mappings().all()
     return [dict(f) for f in filas]
 
 
