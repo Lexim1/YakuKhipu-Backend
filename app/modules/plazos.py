@@ -17,7 +17,8 @@ def calcular(db, tramite, hoy):
 
 def texto_chip(plazo):
     if plazo['validacion']!='validado': return 'Plazo pendiente de validación'
-    return f"{plazo['situacion'].replace('_',' ')} · {plazo['dias_usados']} de {plazo['dias_totales']} días hábiles"
+    unidad='calendario' if plazo.get('calendario')=='calendario' else 'hábiles'
+    return f"{plazo['situacion'].replace('_',' ')} · {plazo['dias_usados']} de {plazo['dias_totales']} días {unidad}"
 
 
 def dias_habiles(desde, hasta):

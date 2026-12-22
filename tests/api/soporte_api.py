@@ -74,6 +74,8 @@ class Memoria:
             sql=str(query)
             if sql.startswith('SELECT presente'): return Result([True])
             if 'FROM plazo p JOIN tramite t' in sql or 'FROM procedimiento_fuente' in sql: return Result()
+            if sql.startswith('SELECT DISTINCT etapa,tipo FROM plazo WHERE'): return Result()
+            if sql.startswith('SELECT etapa FROM plazo WHERE'): return Result()
             if sql.startswith('INSERT INTO'): return Result()
             raise AssertionError(f'SQL no sustituido en esta prueba: {sql[:100]}')
         if hasattr(query,'column_descriptions'):

@@ -86575,3 +86575,4 @@ COMMIT;
 \ir migraciones/20261215_rol_worker.sql
 \ir migraciones/20261216_integridad_expediente.sql
 \ir migraciones/20261220_permisos_expedientes.sql
+\ir migraciones/20261222_reglas_rgt.sql
