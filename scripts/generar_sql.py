@@ -87,7 +87,10 @@ def coltype(name: str) -> str:
     if name.startswith(('monto_','avance_','ejecucion_','porcentaje_','ingresos_','saldo_','deposito_','uso_',
                         'costo_','gastos_','resultado_','efectivo_','cuentas_','activo_','pasivo_','facturacion_',
                         'margen_','relacion_','liquidez_','morosidad_','eficiencia_','valor_','cumplimiento_',
-                        'variacion_','indice_','devengado_','pim_')) or name in {'intereses','patrimonio','recaudacion','endeudamiento','costo_actualizado'}: return 'numeric'
+                        'variacion_','indice_','devengado_','pim_')) or name in {
+        'intereses','patrimonio','recaudacion','endeudamiento','costo_actualizado',
+        'depreciacion_amortizacion','impuesto_renta',
+    }: return 'numeric'
     return 'text'
 
 

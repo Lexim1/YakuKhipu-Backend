@@ -86576,3 +86576,4 @@ COMMIT;
 \ir migraciones/20261216_integridad_expediente.sql
 \ir migraciones/20261220_permisos_expedientes.sql
 \ir migraciones/20261222_reglas_rgt.sql
+\ir migraciones/20261223_importes_ds06.sql
