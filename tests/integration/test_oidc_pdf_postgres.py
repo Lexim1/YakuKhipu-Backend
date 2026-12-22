@@ -28,7 +28,8 @@ from app.modules.operaciones import registrar_procedencia
 from app.schemas.comun import Actor
 
 
-def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
+@pytest.mark.parametrize("modo", ["discovery", "keycloak"])
+def test_oidc_y_pdf_en_expediente_postgres(monkeypatch, modo):
     monkeypatch.setattr(settings, 'app_env', 'qa')
     url = os.environ.get("VERIFY_DATABASE_URL")
     if not url:
@@ -37,7 +38,8 @@ def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
     origen = "https://portal.example"
     issuer = "https://identidad.example/realms/yaku"
     cliente = "portal"
-    for clave, valor in dict(portal_origin=origen, oidc_issuer=issuer, oidc_client_id=cliente,
+    oidc.limpiar_cache()
+    for clave, valor in dict(portal_origin=origen, oidc_issuer=issuer, oidc_provider=modo, oidc_client_id=cliente,
                              oidc_client_secret="secreto-aislado", cookie_secure=True,
                              llm_enabled=True, chat_enabled=True,
                              secret_key="clave-de-integracion-aislada-de-32-caracteres").items():
@@ -106,7 +108,10 @@ def test_oidc_y_pdf_en_expediente_postgres(monkeypatch):
                 with TestClient(app, base_url=origen, follow_redirects=False) as web:
                     entrada = web.get("/api/auth/login")
                     assert entrada.status_code == 303
-                    transaccion.update(parse_qs(urlsplit(entrada.headers["location"]).query))
+                    destino = urlsplit(entrada.headers["location"])
+                    ruta = "/protocol/openid-connect/auth" if modo == "keycloak" else "/login"
+                    assert destino._replace(query="").geturl() == issuer + ruta
+                    transaccion.update(parse_qs(destino.query))
                     assert transaccion["code_challenge_method"] == ["S256"]
                     cookie = web.cookies.get(oidc.TRANSACCION)
                     callback = f"/api/auth/callback?state={transaccion['state'][0]}&code=prueba"

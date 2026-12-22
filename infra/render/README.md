@@ -53,6 +53,8 @@ Los dos procesos del portal comparten 512 MB en el plan Free: probar primero doc
 
 Render Free se suspende por inactividad y la primera visita puede tardar en despertar portal y acceso. Ambos servicios comparten las horas gratuitas del espacio de trabajo. Neon también tiene límites de cómputo, transferencia y espacio. No se configura tarjeta, plan de pago ni mecanismo para impedir la suspensión. Revisar Usage en ambas plataformas y detener las pruebas si se alcanza una cuota.
 
+`Dockerfile.qa` activa `OIDC_PROVIDER=keycloak`. Con `OIDC_ISSUER` apuntando a la URL HTTPS del realm, el botón entrega al navegador la ruta de autorización de Keycloak. Si Keycloak está inactivo, Render lo inicia al recibir esa navegación. La consulta de metadatos y claves se realiza en el retorno, antes de abrir una sesión del portal. Para probar el arranque en frío, dejar inactivo el servicio de acceso y pulsar «Iniciar sesión» desde un navegador sin sesión. Verificar que la espera ocurre en el dominio de acceso y que aparece el formulario al quedar listo.
+
 Mantener datos ficticios o autorizados para pruebas. Los archivos se conservan en el bucket privado y el texto por páginas en PostgreSQL; esta versión todavía no implementa borrado automático de originales después del OCR.
 
 ## Consulta desde DataGrip

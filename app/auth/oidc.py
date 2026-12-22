@@ -1,6 +1,7 @@
 """Cliente OIDC confidencial y transacciones de inicio de un solo uso."""
 import base64
 import hashlib
+import re
 import secrets
 import time
 from functools import lru_cache
@@ -123,9 +124,15 @@ def _validar_con_claves(http, data, token, nonce):
     return validar(token, claves_publicas(http, data, refrescar=True), nonce)
 
 
-def iniciar(db, respuesta):
-    cliente_configurado()
-    state, navegador, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
+def _endpoint_autorizacion():
+    if settings.oidc_provider == "keycloak":
+        issuer = settings.oidc_issuer
+        realm = urlsplit(issuer)
+        if realm.query or not re.search(r"/realms/[A-Za-z0-9_-][A-Za-z0-9_.-]*\Z", realm.path):
+            raise ServicioNoDisponible("Configura OIDC_ISSUER con la URL HTTPS del realm de Keycloak.")
+        # La navegación del usuario inicia el arranque de Keycloak sin esperar discovery.
+        return issuer + "/protocol/openid-connect/auth"
+
     try:
         with httpx.Client(timeout=_plazo()) as http:
             data = metadata(http)
@@ -136,6 +143,13 @@ def iniciar(db, respuesta):
                 pass
     except (httpx.HTTPError, TransportError, ValueError, KeyError, TypeError):
         raise ServicioNoDisponible("El proveedor de acceso no está disponible.") from None
+    return endpoint
+
+
+def iniciar(db, respuesta):
+    cliente_configurado()
+    endpoint = _endpoint_autorizacion()
+    state, navegador, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
     db.execute(text("DELETE FROM seguridad.oidc_transaccion WHERE vence <= now()"))
     db.execute(text("""INSERT INTO seguridad.oidc_transaccion (estado_hash, navegador_hash, nonce, verifier)
         VALUES (:estado, :navegador, :nonce, :verifier)"""),
