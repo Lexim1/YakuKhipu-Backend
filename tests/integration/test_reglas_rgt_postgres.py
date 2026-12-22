@@ -85,6 +85,19 @@ def test_no_admite_documento_ajeno_para_acreditar_un_plazo(portal,monkeypatch):
     owner.dispose()
 
 
+def test_subsanacion_rp_no_se_muestra_como_vencimiento_del_inicio(portal,monkeypatch):
+    c,tid,doc=preparar(portal,monkeypatch,'RP')
+    ruta='/api/tramites/'+tid
+    def version():return c['jefe'].get(ruta).json()['version']
+    assert c['jefe'].put(ruta+'/documentos/'+doc+'/visibilidad',json={
+        'visibilidad':'partes','motivo':'Oficio de subsanación compartido','version':version()}).status_code==200
+    r=c['jefe'].post(ruta+'/eventos',json={'tipo':'requerir_subsanacion','documento_id':doc,
+        'fecha_acreditada':'2026-01-06','plazo_dias':5,'version':version()})
+    assert r.status_code==200,r.text
+    plazo=c['jefe'].get(ruta).json()['plazo_detalle']
+    assert plazo['fecha_limite'] is None and 'subsanación' in plazo['motivo']
+
+
 def test_oficio_prorroga_unica_y_suspension_documentada(portal,monkeypatch):
     c,tid,doc=preparar(portal,monkeypatch,'CPI')
     ruta='/api/tramites/'+tid

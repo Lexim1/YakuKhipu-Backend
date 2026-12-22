@@ -50,6 +50,9 @@ def calcular(db, tramite, hoy, etapa=None, tipo='normativo'):
     if p['regla_id']=='rgt-rp-inicio':
         requerimientos=db.execute(text("""SELECT documento_id FROM actuacion WHERE tramite_id=:id
             AND tipo='requerir_subsanacion'"""),{'id':tramite.id}).scalars().all()
+        if requerimientos and (tramite.estado=='requiere_subsanacion' or db.scalar(text("""SELECT EXISTS(
+            SELECT FROM actuacion WHERE tramite_id=:id AND tipo='informar_presentacion' AND NOT verificada)"""),{'id':tramite.id})):
+            return {**pending,'motivo':'La subsanación RP sigue pendiente de respuesta verificada; el plazo de inicio no se presenta como vencido (art. 45.2).'}
         if any(not any(s['validada'] and s['documento_id']==doc for s in susp) for doc in requerimientos):
             return {**pending,'motivo':'Hay subsanación RP registrada: acredita su notificación e intervalo de suspensión (art. 45.2) antes de calcular el vencimiento.'}
     if any(not x['validada'] for x in [*susp,*extensions]):
