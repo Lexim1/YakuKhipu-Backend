@@ -69,7 +69,8 @@ def test_sintaxis_postgresql_sql_generado():
     includes_iam = (
         "\\ir migraciones/20261215_revocacion_oidc.sql\n"
         "\\ir migraciones/20261215_rol_worker.sql\n"
-        "\\ir migraciones/20261216_integridad_expediente.sql"
+        "\\ir migraciones/20261216_integridad_expediente.sql\n"
+        "\\ir migraciones/20261222_reglas_rgt.sql"
     )
     for path in [*root.glob('*.sql'),*(root/'local').glob('*.sql'),*(root/'migraciones').glob('*.sql')]:
         content=path.read_text(encoding='utf-8')

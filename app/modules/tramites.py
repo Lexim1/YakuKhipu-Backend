@@ -560,6 +560,8 @@ def incorporar_en_tramite(db: Session, actor: Actor, recibido: DocumentoRecibido
         db.execute(text("""INSERT INTO propuesta_agente(documento_id,tramite_id)
             VALUES (:documento,:tramite)"""), {"documento":doc.id,"tramite":t.id})
     if fecha_ingreso:
+        from .registro_plazos import ingreso
+        ingreso(db,t,doc,fecha_ingreso)
         db.add(_nueva(t, actor, "recepcion_mesa_partes", "Ingreso registrado por Mesa de Partes",
                       {"detalle": doc.referencia, "fecha_acreditada": fecha_ingreso, "documento_id": doc.id}))
     act = _nueva(t, actor, "incorporar_documento", f"Se incorpora {recibido.datos.get('titulo', 'un documento')}",

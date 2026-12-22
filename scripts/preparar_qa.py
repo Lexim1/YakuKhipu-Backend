@@ -17,7 +17,8 @@ DDL = {"CreateStmt", "CreateSchemaStmt", "IndexStmt", "AlterTableStmt", "CreateF
        "CreateTrigStmt", "ViewStmt", "CommentStmt", "GrantStmt", "DoStmt"}
 INCLUDES = ["\\ir migraciones/20261215_revocacion_oidc.sql",
             "\\ir migraciones/20261215_rol_worker.sql",
-            "\\ir migraciones/20261216_integridad_expediente.sql"]
+            "\\ir migraciones/20261216_integridad_expediente.sql",
+            "\\ir migraciones/20261222_reglas_rgt.sql"]
 
 
 def exportar(destino: Path | None = None):
@@ -49,6 +50,10 @@ def exportar(destino: Path | None = None):
     # La instalación vacía no tiene filas que requieran el backfill de la migración.
     for raw in parse_sql(integridad):
         if type(raw.stmt).__name__ in DDL:
+            sentencias.append(RawStream()(raw.stmt))
+    catalogo=(ROOT / 'sql/migraciones/20261222_reglas_rgt.sql').read_text(encoding='utf-8')
+    for raw in parse_sql(catalogo):
+        if type(raw.stmt).__name__ in DDL or type(raw.stmt).__name__=='InsertStmt':
             sentencias.append(RawStream()(raw.stmt))
     destino = destino or ROOT / "sql/local/qa_instalacion.json"
     destino.parent.mkdir(parents=True, exist_ok=True)

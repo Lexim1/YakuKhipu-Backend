@@ -10,6 +10,27 @@ from ..schemas.comun import Actor
 
 router=APIRouter(prefix='/api/seguimiento',tags=['Seguimiento'])
 
+from datetime import date
+from pydantic import BaseModel,Field,ConfigDict
+
+
+class DiaCalendario(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    fecha: date
+    laborable: bool
+
+
+class CalendarioAcreditado(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    fuente: str=Field(min_length=10,max_length=1000)
+    dias: list[DiaCalendario]=Field(min_length=1,max_length=366)
+
+
+@router.put('/calendario',summary='Registrar calendario con fuente y trazabilidad, solo Jefatura')
+def guardar_calendario(datos:CalendarioAcreditado,actor:Actor=Depends(actor_sunass),db:Session=Depends(get_db)):
+    from ..modules.registro_plazos import calendario
+    return calendario(db,actor,datos.model_dump(),settings.hoy())
+
 @router.get('/actuaciones')
 def actuaciones(actor:Actor=Depends(actor_sunass),db:Session=Depends(get_db)):
     exigir(actor,'trazabilidad.consultar')

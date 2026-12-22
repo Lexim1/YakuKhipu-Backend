@@ -54,8 +54,18 @@ def ficha(db: Session, t: Tramite, hoy: date) -> dict:
     f['documentos']=[{'id':d.id,'titulo':d.titulo,'pagina':1} for d in repo.documentos_visibles(db,Actor(perfil='eps',eps_id=t.eps_id,permisos=["expediente.consultar"]),t.id)]
     f.pop("detalle_lista", None)
     accion = f.get("siguiente_accion")
-    if accion and accion.get("fecha_limite"):  # los días restantes se calculan hoy, no se guardan
-        accion["dias_restantes"] = plazos.dias_habiles(hoy, date.fromisoformat(accion["fecha_limite"]))
+    if accion and accion.get('fuente_documento_id'):
+        from sqlalchemy import text
+        from .reloj import calcular
+        etapas=db.execute(text('''SELECT etapa FROM plazo WHERE tramite_id=:t AND tipo='oficio'
+            AND documento_id=:doc AND validado'''),{'t':t.id,'doc':accion['fuente_documento_id']}).all()
+        if len(etapas)==1:
+            p=calcular(db,t,hoy,etapas[0][0],'oficio')
+            if p['validacion']=='validado':
+                accion.update(fecha_limite=p['fecha_limite'],fecha_texto=plazos.fecha_corta(date.fromisoformat(p['fecha_limite'])),
+                    fecha_detalle=p['regla'],dias_restantes=p['dias_totales']-p['dias_usados'])
+    elif accion and accion.get('fecha_limite'):
+        accion['dias_restantes']=None  # una fecha importada no acredita cómputo por sí sola
     f["version"] = t.version
     return f
 

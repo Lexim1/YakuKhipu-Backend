@@ -113,6 +113,15 @@ class FuentesBD:
                    "fecha_limite": p["fecha_limite"], "estado": p["validacion"], "motivo": p["motivo"],
                    "calculado_al": self.hoy.isoformat()}]
         salida += plazos.plazos_del_expediente(t.ficha_agente)
+        from .reglas_rgt import catalogo
+        salida += [{**r,'capa':'catálogo de referencia','estado':'regla_documentada',
+                    'nota':r.get('nota') or 'La norma está identificada; el vencimiento requiere su hecho inicial y calendario.'}
+                   for r in catalogo(t.procedimiento) if r['naturaleza']!='gestion' or actor.perfil=='sunass']
+        from .reloj import calcular as calcular_registro
+        otras=self.db.execute(text('''SELECT DISTINCT etapa,tipo FROM plazo WHERE tramite_id=:id
+            AND NOT (tipo='normativo' AND etapa IS NOT DISTINCT FROM :etapa)'''),
+            {'id':t.id,'etapa':p['etapa']}).all()
+        salida += [{'capa':etapa or tipo,**calcular_registro(self.db,t,self.hoy,etapa,tipo)} for etapa,tipo in otras]
         accion = (t.ficha_eps or {}).get("siguiente_accion")
         if accion and accion.get("fecha_limite"):
             limite = date.fromisoformat(accion["fecha_limite"])
