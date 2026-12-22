@@ -1,6 +1,6 @@
 FROM node:24-alpine AS frontend
 RUN apk add --no-cache git
-ARG FRONTEND_COMMIT=f383334600ff5a3bb402bd75599bba85fcd60cb9
+ARG FRONTEND_COMMIT=bb38d20c0f228639968938f2c51d025dfc4b5cc3
 WORKDIR /frontend
 RUN git init && git remote add origin https://github.com/Lexim1/YakuKhipu.git \
     && git fetch --depth 1 origin "$FRONTEND_COMMIT" && git checkout --detach FETCH_HEAD
