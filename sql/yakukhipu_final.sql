@@ -86577,3 +86577,4 @@ COMMIT;
 \ir migraciones/20261220_permisos_expedientes.sql
 \ir migraciones/20261222_reglas_rgt.sql
 \ir migraciones/20261223_importes_ds06.sql
+\ir migraciones/20261224_duplicados_recepcion.sql

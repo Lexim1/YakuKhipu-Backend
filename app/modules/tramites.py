@@ -463,8 +463,9 @@ def _ficha_eps_cierre(t: Tramite, resultado: str, fecha: date, referencia: str, 
 # ---------------------------------------------------------------- recepción y alertas
 
 def listar_recepcion(db: Session) -> list[dict]:
-    from .archivos_pdf import estado
+    from .archivos_pdf import duplicados_sha256, estado, huella_recepcion
     from .clasificacion_recepcion import sugerir
+    from .operaciones import buscar_coincidencias_referencia
     salida = []
     consulta = select(DocumentoRecibido).where(DocumentoRecibido.incorporado_a.is_(None)).order_by(DocumentoRecibido.id)
     for recibido in db.scalars(consulta):
@@ -472,6 +473,7 @@ def listar_recepcion(db: Session) -> list[dict]:
             continue
         item = {k:v for k,v in recibido.datos.items() if k not in ('texto', 'tiene_pdf', 'simulado')}
         texto_clasificacion = recibido.datos.get('texto', '')
+        coincidencias = []
         if recibido.datos.get("tiene_pdf"):
             trabajo = estado(db, recibido.id)
             if trabajo:
@@ -481,7 +483,14 @@ def listar_recepcion(db: Session) -> list[dict]:
                     texto_clasificacion = db.execute(text("""SELECT paginas->0->>'texto'
                         FROM procesamiento_pdf WHERE recepcion_id=:id AND estado='listo'"""),
                         {'id': recibido.id}).scalar() or ''
+            sha = huella_recepcion(db, recibido.id)
+            if sha and recibido.datos.get('eps_id'):
+                for dup in duplicados_sha256(db, sha, recibido.datos['eps_id'], excluir_id=recibido.id):
+                    coincidencias.append({'tipo': 'pdf_identico', **dup})
+        if recibido.datos.get('eps_id') and recibido.datos.get('referencia'):
+            coincidencias.extend(buscar_coincidencias_referencia(db, recibido.datos['eps_id'], recibido.datos['referencia']))
         item['clasificacion'] = sugerir(texto_clasificacion[:16000])
+        item['coincidencias'] = coincidencias
         salida.append(item)
     return salida
 
@@ -534,7 +543,15 @@ def incorporar_en_tramite(db: Session, actor: Actor, recibido: DocumentoRecibido
     tiene_pdf = recibido.datos.get("tiene_pdf", False)
     paginas = [{"texto": recibido.datos["texto"], "origen": "texto_registrado_mesa_partes"}]
     if tiene_pdf:
-        from .archivos_pdf import estado
+        from .archivos_pdf import duplicado_en_tramite, estado, huella_recepcion
+        sha = huella_recepcion(db, recibido.id)
+        if sha:
+            duplicado = duplicado_en_tramite(db, t.id, sha)
+            if duplicado:
+                raise Conflicto(
+                    f"Este archivo PDF ya fue incorporado a este expediente ({duplicado['referencia'] or duplicado['titulo']}).",
+                    coincidencias=[duplicado],
+                )
         trabajo = estado(db, recibido.id, incluir_texto=True)
         if not trabajo or trabajo["estado"] != "listo":
             raise Conflicto("El PDF debe terminar de procesarse antes de incorporarlo.")

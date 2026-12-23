@@ -161,6 +161,7 @@ class Recepcion(BaseModel):
     registrado_por: str
     procesamiento_pdf: EstadoPDF | None = None
     clasificacion: dict | None = None
+    coincidencias: list[dict[str,Any]] = Field(default_factory=list)
 
 
 class Flujo(BaseModel):

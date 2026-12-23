@@ -1,6 +1,8 @@
 """Registro operativo y publicación explícita; nunca publica durante una importación."""
 import hashlib
 import json
+import re
+import unicodedata
 import uuid
 from sqlalchemy import select,text
 from sqlalchemy.exc import IntegrityError
@@ -13,12 +15,78 @@ from .publico import proyectar
 from ..auth.permisos import exigir
 
 
+def id_recepcion(usuario_id: str, clave: str) -> str:
+    return 'sistema-doc:'+hashlib.sha256(f'{usuario_id}:{clave}'.encode()).hexdigest()[:32]
+
+
+def normalizar_referencia(texto: str | None) -> str:
+    """Normaliza símbolos ceremoniales (N°, N.°, Nro.) y puntuación para detectar referencias equivalentes."""
+    if not texto:
+        return ''
+    sin_tildes = ''.join(c for c in unicodedata.normalize('NFKD', texto) if not unicodedata.combining(c))
+    limpio = sin_tildes.casefold()
+    limpio = re.sub(r'\b(?:n(?:ro|um|o)\.?(?=\s|\d|$)|n\.?\s*[°º])', ' ', limpio)
+    limpio = re.sub(r'[^a-z0-9]+', ' ', limpio)
+    return ' '.join(limpio.split())
+
+
+def buscar_coincidencias_referencia(db, eps_id: str, referencia: str, *, procedimiento: str | None = None,
+                                    excluir_tramite: str | None = None) -> list[dict]:
+    objetivo = normalizar_referencia(referencia)
+    if not objetivo:
+        return []
+    consulta = select(Tramite).where(Tramite.eps_id == eps_id)
+    if procedimiento:
+        consulta = consulta.where(Tramite.procedimiento == procedimiento)
+    tramites = list(db.scalars(consulta))
+    if not tramites:
+        return []
+    tids = [t.id for t in tramites if t.id != excluir_tramite]
+    if not tids:
+        return []
+    por_id = {t.id: t for t in tramites}
+    encontrados = {}
+    for doc in db.scalars(select(Documento).where(Documento.tramite_id.in_(tids))):
+        if normalizar_referencia(doc.referencia) == objetivo and doc.tramite_id not in encontrados:
+            t = por_id[doc.tramite_id]
+            encontrados[t.id] = {
+                'tipo': 'referencia_expediente',
+                'tramite_id': t.id,
+                'procedimiento': t.procedimiento,
+                'estado': t.estado,
+                'titulo': t.titulo,
+                'referencia': doc.referencia,
+            }
+    return list(encontrados.values())[:5]
+
+
+def _datos_comparables(datos: dict) -> dict:
+    copia = dict(datos)
+    if settings.app_env == 'qa' or copia.get('simulado') is False:
+        copia.pop('simulado', None)
+    return copia
+
+
+def verificar_idempotencia_recepcion(db, rid: str, payload: dict, sha256: str | None = None) -> dict | None:
+    previa = db.get(DocumentoRecibido, rid)
+    if not previa:
+        return None
+    if _datos_comparables(previa.datos) != _datos_comparables(payload):
+        raise Conflicto('La clave de idempotencia ya corresponde a otro documento.')
+    if sha256 is not None:
+        from .archivos_pdf import huella_recepcion
+        previa_sha = huella_recepcion(db, rid)
+        if previa_sha and previa_sha != sha256:
+            raise Conflicto('La clave de idempotencia ya corresponde a otro archivo PDF.')
+    return {k: v for k, v in previa.datos.items() if k not in ('texto', 'simulado')}
+
+
 def recibir_documento(db,actor,datos,hoy,clave,pdf=None):
     exigir(actor, "recepcion.gestionar")
     if datos['fecha_documento']>hoy: raise DatosInvalidos('La fecha del documento no puede ser futura.')
     if not db.scalars(repo.empresas_operativas().where(Eps.id == datos['eps_id'])).first():
         raise DatosInvalidos('La EPS indicada no existe en el catálogo operativo.')
-    rid='sistema-doc:'+hashlib.sha256(f'{actor.usuario_id}:{clave}'.encode()).hexdigest()[:32]
+    rid=id_recepcion(actor.usuario_id, clave)
     payload={k:v for k,v in datos.items() if k != 'simulado'}
     payload.update(fecha_documento=datos['fecha_documento'].isoformat(), id=rid, registrado_por=actor.usuario_id)
     if settings.app_env == 'qa':
@@ -26,24 +94,28 @@ def recibir_documento(db,actor,datos,hoy,clave,pdf=None):
     if pdf:
         payload["tiene_pdf"] = True
     serial=json.dumps(payload,ensure_ascii=False,sort_keys=True)
-    previa=db.get(DocumentoRecibido,rid)
-    if previa:
-        # La recepción anterior guardaba false explícito en algunos clientes.
-        datos_previos = dict(previa.datos)
-        if settings.app_env == 'qa' or datos_previos.get('simulado') is False:
-            datos_previos.pop('simulado', None)
-        comparacion = {k:v for k,v in payload.items() if k != 'simulado'}
-        if datos_previos!=comparacion: raise Conflicto('La clave de idempotencia ya corresponde a otro documento.')
-        return {k:v for k,v in payload.items() if k not in ('texto', 'simulado')}
+    repetida = verificar_idempotencia_recepcion(db, rid, payload, pdf['sha256'] if pdf else None)
+    if repetida is not None:
+        return repetida
     digest=pdf["sha256"] if pdf else hashlib.sha256(serial.encode()).hexdigest()
     # Solo DML: conserva la procedencia de lo registrado manualmente.
-    registrar_procedencia(db, rid, digest, serial)
-    db.add(DocumentoRecibido(id=rid,datos=payload))
-    if pdf:
-        db.flush()
-        db.execute(text("""INSERT INTO procesamiento_pdf (recepcion_id, clave, sha256, bytes)
-            VALUES (:id,:clave,:sha256,:bytes)"""), {"id":rid, **pdf})
-    db.commit()
+    try:
+        registrar_procedencia(db, rid, digest, serial)
+        db.add(DocumentoRecibido(id=rid,datos=payload))
+        if pdf:
+            db.flush()
+            db.execute(text("""INSERT INTO procesamiento_pdf (recepcion_id, clave, sha256, bytes)
+                VALUES (:id,:clave,:sha256,:bytes)"""), {"id":rid, **pdf})
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        repetida = verificar_idempotencia_recepcion(db, rid, payload, pdf['sha256'] if pdf else None)
+        if repetida is not None:
+            if pdf:
+                from .archivos_pdf import eliminar_objeto
+                eliminar_objeto(pdf['clave'])
+            return repetida
+        raise
     return {k:v for k,v in payload.items() if k not in ('texto', 'simulado')}
 
 
@@ -69,6 +141,10 @@ def registrar_expediente(db, actor, datos, hoy):
     tid = f"{procedimiento}-MP-{hashlib.sha256(clave.encode()).hexdigest()[:16]}"
     if db.get(Tramite, tid):
         raise Conflicto("Ya se registró ese ingreso. Vincula el documento al expediente existente.")
+    equivalentes = buscar_coincidencias_referencia(db, eps_id, referencia, procedimiento=procedimiento)
+    if equivalentes:
+        raise Conflicto("Ya existe un expediente con una referencia equivalente. Vincula el documento al expediente existente.",
+                        coincidencias=equivalentes)
     payload = json.dumps({"canal": "mesa_de_partes_manual", "referencia": referencia,
                           "fecha_ingreso": fecha.isoformat(), "documento_id": recibido.id,
                           "registrado_por": actor.usuario_id}, ensure_ascii=False)
@@ -76,7 +152,7 @@ def registrar_expediente(db, actor, datos, hoy):
                       titulo=recibido.datos["titulo"], estado="en_evaluacion",
                       paso_actual=1, etapa=PASOS[procedimiento][0][0],
                       fecha_inicio=fecha, fecha_inicio_etapa=fecha,
-                      responsable='Jefatura DRE',
+                      responsable='Jefatura DRE', version=1,
                       simulado=bool(recibido.datos.get('simulado')), publicable=False)
     try:
         registrar_procedencia(db, tid, hashlib.sha256(payload.encode()).hexdigest(), payload)
