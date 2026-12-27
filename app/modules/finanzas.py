@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from sqlalchemy import select,text
 from ..auth.permisos import exigir
-from ..core.errores import NoEncontrado
+from ..core.errores import AccesoDenegado, NoEncontrado
 from ..core.config import settings
 from ..models import Eps
 from ..repositories import tramites as repo
@@ -76,6 +76,8 @@ def load(db,table,ids):
         {'ids':list(ids),'incluir_muestra':settings.app_env != 'production'}).mappings()]
 
 def resumen(db,actor,corte,eps_id=None):
+    if 'dashboard.consultar' not in actor.permisos and 'reporte.consultar' not in actor.permisos:
+        raise AccesoDenegado('No tienes permiso para consultar el resumen financiero.')
     tramites,eps=scope(db,actor,eps_id);names={e.id:e.nombre for e in eps};ids=list(names)
     rows={t:load(db,t,ids) for t in TABLES[:3]}
     result=aggregate(rows['programa_inversion'],rows['ejecucion_inversion'],rows['fondo_inversion'],names,corte)

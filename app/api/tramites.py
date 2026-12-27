@@ -5,7 +5,7 @@ from datetime import date
 from collections import Counter
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,7 +19,19 @@ from ..schemas.comun import Actor
 from ..schemas.comun import ListaPaginada
 from ..schemas.salidas import ResumenTramite,Expediente,Accion,PublicarDecision,NuevaRecepcion,DecisionPublica
 from ..schemas.salidas import Evento,Recepcion,Flujo,Alerta
-from ..schemas.tramite import ConfirmarVinculo, Incorporacion, NuevaActuacion, NuevoExpedienteRecepcion, RevisionVisibilidad
+from ..schemas.tramite import (
+    AnulacionDocumento,
+    AnulacionTramite,
+    ConfirmarVinculo,
+    DescarteRecepcion,
+    EdicionDocumento,
+    EdicionRecepcion,
+    EdicionTramite,
+    Incorporacion,
+    NuevaActuacion,
+    NuevoExpedienteRecepcion,
+    RevisionVisibilidad,
+)
 from ..modules import tramites as servicio
 from ..modules.datos import contexto
 from ..auth.permisos import exigir
@@ -34,8 +46,9 @@ class RevisionPropuesta(BaseModel):
 
 
 @router.get('/tramites/{tramite_id}/contexto', summary='Inversiones, fondos, finanzas y metas con procedencia')
-def datos_contexto(tramite_id: str, actor: Actor = Depends(actor_institucional), db: Session = Depends(get_db)) -> dict:
-    return contexto(db, repo.obtener_tramite(db,actor,tramite_id))
+def datos_contexto(tramite_id: str, actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)) -> dict:
+    exigir(actor, 'ficha360.consultar')
+    return contexto(db, repo.obtener_tramite(db, actor, tramite_id))
 
 
 @router.get("/tramites", response_model=ListaPaginada[ResumenTramite], summary="Expedientes visibles para SUNASS")
@@ -74,9 +87,12 @@ def flujo(tramite_id: str, actor: Actor = Depends(actor_sunass), db: Session = D
 def eventos(tramite_id: str, actor: Actor = Depends(actor_institucional), db: Session = Depends(get_db)) -> dict:
     exigir(actor, "trazabilidad.consultar")
     items = servicio.eventos(db, repo.obtener_tramite(db, actor, tramite_id))
-    if actor.perfil == "eps":  # la EPS no ve las notas internas
-        visibles = set(db.scalars(select(Documento.id).where(Documento.tramite_id==tramite_id,
-                        Documento.visibilidad.in_(repo.VISIBLES['eps']))))
+    if actor.perfil == "eps":  # la EPS no ve las notas internas ni documentos anulados
+        visibles = set(db.scalars(select(Documento.id).where(
+            Documento.tramite_id == tramite_id,
+            Documento.visibilidad.in_(repo.VISIBLES['eps']),
+            Documento.estado_validacion.notin_(repo.ESTADOS_DOC_ANULADO),
+        )))
         items = [e for e in items if e.get('documento_id') in visibles]
         items = [{k: v for k, v in e.items() if k != "detalle"} for e in items]
     return {"items": items, "total": len(items)}
@@ -99,6 +115,22 @@ def confirmar_vinculo(tramite_id: str, datos: ConfirmarVinculo, actor: Actor = D
                       db: Session = Depends(get_db)) -> dict:
     return servicio.registrar(db, actor, tramite_id, {"tipo": "confirmar_vinculo", "documento_id": datos.documento, "version":datos.version},
                               None, settings.hoy())
+
+
+@router.patch("/tramites/{tramite_id}", response_model=Expediente,
+              summary="Corregir metadatos de un expediente abierto (solo Jefatura DRE)")
+def editar_tramite(tramite_id: str, datos: EdicionTramite, actor: Actor = Depends(actor_sunass),
+                   db: Session = Depends(get_db)) -> dict:
+    from ..modules.operaciones import editar_tramite as editar
+    return editar(db, actor, tramite_id, datos.model_dump(), settings.hoy())
+
+
+@router.post("/tramites/{tramite_id}/anular-registro",
+             summary="Anular lógicamente un expediente creado por error (solo Jefatura DRE)")
+def anular_tramite(tramite_id: str, datos: AnulacionTramite, actor: Actor = Depends(actor_sunass),
+                   db: Session = Depends(get_db)) -> dict:
+    from ..modules.operaciones import anular_tramite_error
+    return anular_tramite_error(db, actor, tramite_id, datos.model_dump(), settings.hoy())
 
 
 @router.get("/recepcion", response_model=ListaPaginada[Recepcion], summary="Documentos recibidos por incorporar")
@@ -196,6 +228,21 @@ def recibir(datos: NuevaRecepcion, actor: Actor = Depends(actor_sunass),db: Sess
     return recibir_documento(db,actor,datos.model_dump(),settings.hoy(),idempotency_key)
 
 
+@router.patch('/recepcion/{documento_id}', summary='Corregir metadatos de un documento pendiente en recepción')
+def editar_recepcion(documento_id: str, datos: EdicionRecepcion, actor: Actor = Depends(actor_sunass),
+                     db: Session = Depends(get_db)) -> dict:
+    from ..modules.operaciones import editar_recepcion as editar
+    return editar(db, actor, documento_id, datos.model_dump(), settings.hoy())
+
+
+@router.post('/recepcion/{documento_id}/descartar',
+             summary='Descartar lógicamente un documento subido por error antes de incorporarlo')
+def descartar_recepcion(documento_id: str, datos: DescarteRecepcion, actor: Actor = Depends(actor_sunass),
+                        db: Session = Depends(get_db)) -> dict:
+    from ..modules.operaciones import descartar_recepcion as descartar
+    return descartar(db, actor, documento_id, datos.model_dump())
+
+
 @router.put('/tramites/{tramite_id}/publicacion',response_model=DecisionPublica,summary='Publicar una decisión y sus documentos revisados')
 def publicar(tramite_id: str,datos: PublicarDecision,actor: Actor=Depends(actor_sunass),db: Session=Depends(get_db)) -> dict:
     from ..modules.operaciones import publicar_decision
@@ -203,9 +250,10 @@ def publicar(tramite_id: str,datos: PublicarDecision,actor: Actor=Depends(actor_
 
 
 @router.delete('/tramites/{tramite_id}/publicacion',status_code=204,summary='Retirar una decisión de la consulta pública')
-def retirar(tramite_id: str,actor: Actor=Depends(actor_sunass),db: Session=Depends(get_db)) -> None:
+def retirar(tramite_id: str, version: int | None = Query(default=None, ge=1),
+            actor: Actor=Depends(actor_sunass),db: Session=Depends(get_db)) -> None:
     from ..modules.operaciones import retirar_publicacion
-    retirar_publicacion(db,actor,tramite_id)
+    retirar_publicacion(db,actor,tramite_id,version=version)
 
 
 @router.get('/tramites/{tramite_id}/plazos',summary='Plazos con regla, fuente y estado de validación')
@@ -262,6 +310,7 @@ def documentos(tramite_id: str,actor: Actor=Depends(actor_institucional),db: Ses
     repo.obtener_tramite(db,actor,tramite_id)
     rows=repo.documentos_visibles(db,actor,tramite_id)
     items=[{'id':d.id,'titulo':d.titulo,'referencia':d.referencia,'paginas':d.paginas,'visibilidad':d.visibilidad,
+            'estado_validacion':d.estado_validacion,'reemplazado_por':getattr(d,'reemplazado_por',None),
             'pdf_disponible': d.archivo == 'bucket:original' or pdf_disponible(d)} for d in rows]
     return {'items':items,'total':len(items)}
 
@@ -272,6 +321,22 @@ def revisar_visibilidad(tramite_id: str, documento_id: str, datos: RevisionVisib
                         actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)) -> dict:
     from ..modules.operaciones import revisar_visibilidad as revisar
     return revisar(db, actor, tramite_id, documento_id, datos.model_dump(), settings.hoy())
+
+
+@router.patch('/tramites/{tramite_id}/documentos/{documento_id}',
+              summary='Corregir título o referencia de un documento incorporado (solo Jefatura DRE)')
+def editar_documento(tramite_id: str, documento_id: str, datos: EdicionDocumento,
+                     actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)) -> dict:
+    from ..modules.operaciones import editar_documento as editar
+    return editar(db, actor, tramite_id, documento_id, datos.model_dump(), settings.hoy())
+
+
+@router.post('/tramites/{tramite_id}/documentos/{documento_id}/anular',
+             summary='Anular o marcar como reemplazado un documento incorporado por error (solo Jefatura DRE)')
+def anular_documento(tramite_id: str, documento_id: str, datos: AnulacionDocumento,
+                     actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)) -> dict:
+    from ..modules.operaciones import anular_documento as anular
+    return anular(db, actor, tramite_id, documento_id, datos.model_dump(), settings.hoy())
 
 
 @router.post("/recepcion/incorporaciones", status_code=204, summary="Incorporar un documento a un expediente")

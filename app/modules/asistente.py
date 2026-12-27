@@ -41,8 +41,8 @@ def _historial(db: Session, c: Conversacion) -> list[dict]:
 
 
 async def responder(db: Session, actor: Actor, tramite_id: str, pregunta: str, conversacion_id: str | None) -> RespuestaChat:
-    if actor.perfil != "sunass":
-        raise AccesoDenegado("El asistente está reservado al personal SUNASS autorizado.")
+    if actor.perfil not in ("sunass", "eps"):
+        raise AccesoDenegado("El asistente está reservado a personas autorizadas de SUNASS o de la EPS.")
     exigir(actor, "agente.consultar")
     if not settings.chat_enabled:
         raise ServicioNoDisponible("El asistente está retirado temporalmente mientras se valida su calidad.")

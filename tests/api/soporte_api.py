@@ -24,6 +24,9 @@ class Memoria:
 
     def add(self,obj):
         table=type(obj).__tablename__
+        for col in type(obj).__table__.columns:
+            if getattr(obj, col.key, None) is None and col.default is not None and not callable(col.default.arg):
+                setattr(obj, col.key, col.default.arg)
         if getattr(obj,'id',None) is None: obj.id=len(self.tablas[table])+1
         self.tablas[table][obj.id]=obj
 
@@ -104,7 +107,7 @@ class Memoria:
                 coinc = []
                 for rid, fila in self.tablas['procesamiento_pdf'].items():
                     doc = self.tablas['documento_recibido'].get(rid)
-                    if not doc:
+                    if not doc or getattr(doc, 'estado', 'pendiente') != 'pendiente':
                         continue
                     if (fila['sha256'] == params['sha256'] and doc.datos.get('eps_id') == params['eps_id']
                             and (params.get('excluir') is None or rid != params['excluir'])):
@@ -116,7 +119,8 @@ class Memoria:
             if 'FROM documento d JOIN procesamiento_pdf p ON p.recepcion_id = d.id' in sql:
                 for did, doc in self.tablas['documento'].items():
                     fila = self.tablas['procesamiento_pdf'].get(did)
-                    if fila and doc.tramite_id == params['tramite_id'] and fila['sha256'] == params['sha256']:
+                    if (fila and doc.tramite_id == params['tramite_id'] and fila['sha256'] == params['sha256']
+                            and doc.estado_validacion not in ('anulado', 'reemplazado')):
                         return Result([{'id': did, 'titulo': doc.titulo, 'referencia': doc.referencia}])
                 return Result()
             if sql.startswith('INSERT INTO'): return Result()

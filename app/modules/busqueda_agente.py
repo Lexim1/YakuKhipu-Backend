@@ -57,6 +57,7 @@ def buscar(db, actor, consulta, limite=5):
         FROM fragmento f JOIN documento d ON d.id=f.documento_id AND d.tramite_id=f.tramite_id
         JOIN registro_fuente r ON r.canonical_id=d.id AND r.presente
         WHERE f.tramite_id=ANY(:ids) AND d.visibilidad=ANY(:visibilidades) AND NOT f.requiere_ocr
+        AND d.estado_validacion NOT IN ('anulado', 'reemplazado')
         AND (:incluir_qa OR NOT d.simulado)
         AND to_tsvector('spanish',coalesce(f.texto,'')) @@ to_tsquery('spanish',:q)
         ORDER BY rango DESC,f.id LIMIT 80'''),params).mappings())
@@ -64,6 +65,7 @@ def buscar(db, actor, consulta, limite=5):
         ts_rank_cd(to_tsvector('spanish',coalesce(d.titulo,'')||' '||coalesce(d.referencia,'')),to_tsquery('spanish',:q)) AS rango
         FROM documento d JOIN registro_fuente r ON r.canonical_id=d.id AND r.presente
         WHERE d.tramite_id=ANY(:ids) AND d.visibilidad=ANY(:visibilidades)
+        AND d.estado_validacion NOT IN ('anulado', 'reemplazado')
         AND (:incluir_qa OR NOT d.simulado)
         AND to_tsvector('spanish',coalesce(d.titulo,'')||' '||coalesce(d.referencia,'')) @@ to_tsquery('spanish',:q)
         ORDER BY rango DESC,d.id LIMIT 80'''),params).mappings())

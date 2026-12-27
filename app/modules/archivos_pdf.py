@@ -81,7 +81,7 @@ def duplicados_sha256(db, sha256, eps_id, *, excluir_id=None):
     filas = db.execute(text(f"""SELECT d.id, d.datos->>'titulo' AS titulo, d.datos->>'referencia' AS referencia,
         d.datos->>'fecha_documento' AS fecha_documento, d.incorporado_a
         FROM procesamiento_pdf p JOIN documento_recibido d ON d.id = p.recepcion_id
-        WHERE p.sha256 = :sha256 AND d.datos->>'eps_id' = :eps_id{filtro_excluir}
+        WHERE p.sha256 = :sha256 AND d.datos->>'eps_id' = :eps_id AND d.estado = 'pendiente'{filtro_excluir}
         ORDER BY p.creado DESC LIMIT 5"""), params).mappings().all()
     return [dict(f) for f in filas]
 
@@ -90,6 +90,7 @@ def duplicado_en_tramite(db, tramite_id, sha256):
     fila = db.execute(text("""SELECT d.id, d.titulo, d.referencia
         FROM documento d JOIN procesamiento_pdf p ON p.recepcion_id = d.id
         WHERE d.tramite_id = :tramite_id AND p.sha256 = :sha256
+          AND d.estado_validacion NOT IN ('anulado', 'reemplazado')
         LIMIT 1"""), {"tramite_id": tramite_id, "sha256": sha256}).mappings().first()
     return dict(fila) if fila else None
 

@@ -26,6 +26,7 @@ def consultar(db, actor, tramite_id=None):
         SELECT u.id,u.nombre_visible AS nombre,
           count(DISTINCT a.tramite_id) FILTER (
             WHERE a.fin IS NULL AND t.estado NOT IN ('concluido','autorizado','no_autorizado')
+              AND NOT t.anulado_por_error
               AND t.procedimiento IN ('CPI','UFI','RP') AND EXISTS (
                 SELECT 1 FROM registro_fuente r WHERE r.canonical_id=t.id AND r.presente)
           )::int AS carga_activa,

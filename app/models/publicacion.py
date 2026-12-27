@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, JSON, Computed, ForeignKey, String, Text
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Computed, DateTime, ForeignKey, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.db import Base
@@ -25,6 +27,10 @@ class DocumentoRecibido(Base):
     datos: Mapped[dict] = mapped_column(JSON)
     eps_id: Mapped[str | None] = mapped_column(Text, Computed("datos->>'eps_id'", persisted=True), ForeignKey("eps.id"))
     incorporado_a: Mapped[str | None] = mapped_column(ForeignKey("tramite.id"))
+    estado: Mapped[str] = mapped_column(Text, default="pendiente", server_default="pendiente")
+    descartado_por: Mapped[str | None] = mapped_column(String(80), ForeignKey("usuario.id"))
+    descartado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_descarte: Mapped[str | None] = mapped_column(Text)
 
 
 class Alerta(Base):

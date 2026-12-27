@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.errores import Conflicto, DatosInvalidos
-from ..models import Actuacion, Documento, Eps, Tramite
+from ..models import Actuacion, Alerta, Documento, Eps, Tramite
 from ..repositories import tramites as repo
 from ..schemas.comun import Actor
 from . import plazos
@@ -29,7 +29,8 @@ def _ficha_generica(db: Session, t: Tramite) -> dict:
     """Ficha de un trámite sin presentación EPS cargada: se arma con sus columnas y documentos."""
     eps = db.get(Eps, t.eps_id)
     docs = db.scalars(select(Documento).where(Documento.tramite_id == t.id,
-                                              Documento.visibilidad.in_(repo.VISIBLES["eps"]))
+                                              Documento.visibilidad.in_(repo.VISIBLES["eps"]),
+                                              Documento.estado_validacion.notin_(repo.ESTADOS_DOC_ANULADO))
                       .order_by(Documento.id)).all()
     acts = db.scalars(select(Actuacion).where(Actuacion.tramite_id == t.id).order_by(Actuacion.id)).all()
     acts = [a for a in acts if a.documento_id in {d.id for d in docs}]
@@ -126,7 +127,6 @@ def informar_respuesta(db: Session, actor: Actor, tramite_id: str, datos: dict, 
     fecha_texto = plazos.fecha_corta(presentado)
     pedido = next((i for i, p in enumerate(f["seguimiento"]) if p["estado"] == "actual"), None)
     anteriores = f["seguimiento"][:pedido] if pedido is not None else [p for p in f["seguimiento"] if p["estado"] == "hecho"]
-    verbo = "Subsanaste" if accion.get("etiqueta") == "Subsanación" else "Respondiste"
     f.update({
         "estado": "en_evaluacion", "estado_texto": "Sunass evalúa tu respuesta",
         "resumen": "Sunass está evaluando tu respuesta. Por ahora no tienes ninguna tarea pendiente.",
@@ -136,17 +136,35 @@ def informar_respuesta(db: Session, actor: Actor, tramite_id: str, datos: dict, 
                                 "requerimiento_documento_id": accion.get('fuente_documento_id'),
                                 "verificada": False},
         "seguimiento": anteriores + [
-            {"titulo": f"{verbo} con el {referencia}", "fecha_texto": fecha_texto, "estado": "hecho"},
-            {"titulo": "Sunass evalúa tu respuesta", "fecha_texto": "Hoy", "estado": "actual"},
+            {"titulo": f"✓ EPS subió respuesta · {referencia}", "fecha_texto": fecha_texto, "estado": "hecho"},
+            {"titulo": "Sunass evalúa tu respuesta", "fecha_texto": "Por verificar", "estado": "actual"},
             {"titulo": "Decisión del Consejo Directivo", "fecha_texto": "Te avisaremos cuando se publique",
              "estado": "pendiente"}],
     })
-    act = _nueva(t, actor, "informar_presentacion", f"La EPS informa su respuesta: {referencia}",
-                 {"detalle": f"Presentada por {datos['canal']} · cargo {datos.get('cargo') or 'sin adjuntar'}",
+    cargo_txt = datos.get("cargo") or "sin adjuntar"
+    act = _nueva(t, actor, "informar_presentacion", f"✓ EPS subió respuesta · {referencia}",
+                 {"detalle": f"Presentada por {datos['canal']} · cargo {cargo_txt}",
                   "fecha_acreditada": presentado, "documento_id": doc.id if doc else None},
                  destino="en_evaluacion", verificada=False, clave=clave)
     t.estado, t.ficha_eps = "en_evaluacion", f
     act.peticion_hash=huella_peticion(datos)
+    alerta_id = f"resp-eps-{t.id}-v{t.version + 1}"
+    db.add(Alerta(
+        id=alerta_id,
+        tramite_id=t.id,
+        atendida=False,
+        datos={
+            "id": alerta_id,
+            "tipo": "respuesta_eps",
+            "titulo": f"✓ EPS subió respuesta · {t.id}",
+            "detalle": (f"Ref. {referencia} presentada por {datos['canal']} (cargo: {cargo_txt}). "
+                        "Ubica el PDF aprobado en Mesa de Partes, incorpóralo y verifica la respuesta."),
+            "regla": None,
+            "fuente": referencia,
+            "destino": {"tipo": "expediente", "id": t.id, "pestana": "documentos"},
+            "accion": "Revisar y verificar",
+        },
+    ))
     if t.presentacion:
         p = copy.deepcopy(t.presentacion)
         p["siguiente"] = {"titulo": "Verificar la respuesta de la EPS",

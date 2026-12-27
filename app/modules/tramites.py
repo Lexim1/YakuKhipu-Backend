@@ -303,6 +303,8 @@ def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: st
         doc = repo.obtener_documento(db, actor, datos["documento_id"])
         if doc.tramite_id != t.id:
             raise DatosInvalidos("El documento pertenece a otro expediente.")
+        if doc.estado_validacion in repo.ESTADOS_DOC_ANULADO:
+            raise DatosInvalidos("Un documento anulado o reemplazado no puede usarse como sustento.")
         if tipo in {'requerir_informacion', 'requerir_subsanacion', 'resolver', 'cerrar_expediente'} and doc.visibilidad not in repo.VISIBLES['eps']:
             raise DatosInvalidos('Coordinación o Jefatura debe revisar el documento y compartirlo con la EPS antes de registrar esta actuación.')
     if datos.get("fecha_acreditada") and datos["fecha_acreditada"] > hoy:
@@ -390,6 +392,9 @@ def registrar(db: Session, actor: Actor, tramite_id: str, datos: dict, clave: st
             t.ficha_eps = ficha
         if presentacion:
             presentacion["siguiente"] = None
+        for alerta in db.scalars(select(Alerta).where(Alerta.tramite_id == t.id, Alerta.atendida.is_(False))):
+            if alerta.datos.get("tipo") == "respuesta_eps":
+                alerta.atendida = True
     elif tipo == "confirmar_vinculo":
         act = _nueva(t, actor, tipo, "Vínculo confirmado", datos,
                      clave=clave)
@@ -467,7 +472,10 @@ def listar_recepcion(db: Session) -> list[dict]:
     from .clasificacion_recepcion import sugerir
     from .operaciones import buscar_coincidencias_referencia
     salida = []
-    consulta = select(DocumentoRecibido).where(DocumentoRecibido.incorporado_a.is_(None)).order_by(DocumentoRecibido.id)
+    consulta = select(DocumentoRecibido).where(
+        DocumentoRecibido.incorporado_a.is_(None),
+        DocumentoRecibido.estado == "pendiente",
+    ).order_by(DocumentoRecibido.id)
     for recibido in db.scalars(consulta):
         if settings.app_env == 'production' and recibido.datos.get('simulado') is True:
             continue
@@ -518,9 +526,9 @@ def cambiar_asignacion(db: Session, actor: Actor, t: Tramite, usuario_id: str, m
 def recepcion_pendiente(db: Session, actor: Actor, documento_id: str) -> DocumentoRecibido:
     exigir(actor, "recepcion.gestionar")
     recibido = db.get(DocumentoRecibido, documento_id, with_for_update=True)
-    if (recibido is None or recibido.incorporado_a
+    if (recibido is None or recibido.incorporado_a or getattr(recibido, "estado", "pendiente") != "pendiente"
             or (settings.app_env == 'production' and recibido.datos.get('simulado') is True)):
-        raise NoEncontrado("El documento ya fue incorporado o no existe.")
+        raise NoEncontrado("El documento ya fue incorporado, descartado o no existe.")
     return recibido
 
 

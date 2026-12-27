@@ -1,16 +1,19 @@
 """Registro operativo y publicación explícita; nunca publica durante una importación."""
+import copy
 import hashlib
 import json
 import re
 import unicodedata
 import uuid
+from datetime import datetime, timezone
 from sqlalchemy import select,text
 from sqlalchemy.exc import IntegrityError
-from ..models import DocumentoRecibido,Documento,Publicacion,Eps,Tramite
+from ..models import Alerta, DocumentoRecibido, Documento, Publicacion, Eps, Tramite
+from ..models.seguridad import Asignacion
 from ..repositories import tramites as repo
-from ..core.errores import DatosInvalidos,Conflicto
+from ..core.errores import DatosInvalidos, Conflicto
 from ..core.config import settings
-from .tramites import FINALES,PASOS,_nueva,_guardar,incorporar_en_tramite,recepcion_pendiente
+from .tramites import FINALES, PASOS, _nueva, _guardar, expediente, incorporar_en_tramite, recepcion_pendiente
 from .publico import proyectar
 from ..auth.permisos import exigir
 
@@ -35,7 +38,7 @@ def buscar_coincidencias_referencia(db, eps_id: str, referencia: str, *, procedi
     objetivo = normalizar_referencia(referencia)
     if not objetivo:
         return []
-    consulta = select(Tramite).where(Tramite.eps_id == eps_id)
+    consulta = select(Tramite).where(Tramite.eps_id == eps_id, Tramite.anulado_por_error.is_(False))
     if procedimiento:
         consulta = consulta.where(Tramite.procedimiento == procedimiento)
     tramites = list(db.scalars(consulta))
@@ -46,7 +49,10 @@ def buscar_coincidencias_referencia(db, eps_id: str, referencia: str, *, procedi
         return []
     por_id = {t.id: t for t in tramites}
     encontrados = {}
-    for doc in db.scalars(select(Documento).where(Documento.tramite_id.in_(tids))):
+    for doc in db.scalars(select(Documento).where(
+        Documento.tramite_id.in_(tids),
+        Documento.estado_validacion.notin_(repo.ESTADOS_DOC_ANULADO),
+    )):
         if normalizar_referencia(doc.referencia) == objetivo and doc.tramite_id not in encontrados:
             t = por_id[doc.tramite_id]
             encontrados[t.id] = {
@@ -173,6 +179,8 @@ def revisar_visibilidad(db, actor, tramite_id, documento_id, datos, hoy):
         raise DatosInvalidos('El documento pertenece a otro expediente.')
     if t.version != datos['version']:
         raise Conflicto('El expediente cambió. Actualiza antes de revisar la visibilidad.')
+    if doc.estado_validacion in repo.ESTADOS_DOC_ANULADO:
+        raise Conflicto('Un documento anulado o reemplazado no puede compartirse con la EPS.')
     if doc.visibilidad == 'publica':
         raise Conflicto('Revisa la publicación antes de cambiar un documento público.')
     if doc.visibilidad != datos['visibilidad']:
@@ -186,6 +194,8 @@ def revisar_visibilidad(db, actor, tramite_id, documento_id, datos, hoy):
 def publicar_decision(db,actor,tramite_id,datos,hoy):
     exigir(actor, "publicacion.gestionar")
     t=repo.obtener_tramite(db,actor,tramite_id,bloquear=True)
+    if t.anulado_por_error:
+        raise Conflicto('Un expediente anulado por error no admite publicación.')
     if t.simulado:
         raise Conflicto('El expediente de QA o de muestra no admite publicación.')
     if t.version!=datos['version']: raise Conflicto('El expediente cambió. Actualiza antes de publicar.')
@@ -195,10 +205,13 @@ def publicar_decision(db,actor,tramite_id,datos,hoy):
         doc=repo.obtener_documento(db,actor,did)
         if doc.tramite_id!=t.id: raise DatosInvalidos('Un documento seleccionado pertenece a otro expediente.')
         if doc.simulado: raise Conflicto('Un documento de QA o de muestra no admite publicación.')
+        if doc.estado_validacion in repo.ESTADOS_DOC_ANULADO:
+            raise DatosInvalidos('Un documento anulado o reemplazado no puede publicarse.')
         selected.append(doc)
     # La selección explícita de SUNASS acredita la revisión de visibilidad.
+    # Quitar de consulta ciudadana conserva el acceso de partes de la EPS.
     for doc in db.scalars(select(Documento).where(Documento.tramite_id==t.id)):
-        if doc.visibilidad=='publica' and doc.id not in datos['documentos_publicos']: doc.visibilidad='interna'
+        if doc.visibilidad=='publica' and doc.id not in datos['documentos_publicos']: doc.visibilidad='partes'
     for doc in selected: doc.visibilidad='publica'
     pub=db.scalars(select(Publicacion).where(Publicacion.tramite_id==t.id)).first()
     if pub is None:
@@ -216,10 +229,185 @@ def publicar_decision(db,actor,tramite_id,datos,hoy):
     return proyectar(pub)
 
 
-def retirar_publicacion(db,actor,tramite_id):
+def retirar_publicacion(db,actor,tramite_id,version=None):
     exigir(actor, "publicacion.gestionar")
     t=repo.obtener_tramite(db,actor,tramite_id,bloquear=True)
+    if version is not None and t.version != version:
+        raise Conflicto('El expediente cambió. Actualiza antes de retirar la publicación.')
     pub=db.scalars(select(Publicacion).where(Publicacion.tramite_id==t.id)).first()
     if pub: pub.publicada=False
     t.publicable=False
     _guardar(db,t,_nueva(t,actor,'retirar_publicacion','SUNASS retira la publicación',{}))
+
+
+def editar_recepcion(db, actor, documento_id, datos, hoy):
+    recibido = recepcion_pendiente(db, actor, documento_id)
+    if datos.get('fecha_documento') and datos['fecha_documento'] > hoy:
+        raise DatosInvalidos('La fecha del documento no puede ser futura.')
+    if datos.get('eps_id') and not db.scalars(repo.empresas_operativas().where(Eps.id == datos['eps_id'])).first():
+        raise DatosInvalidos('La EPS indicada no existe en el catálogo operativo.')
+    actual = copy.deepcopy(recibido.datos)
+    antes, despues = {}, {}
+    for campo in ('titulo', 'referencia', 'fecha_documento', 'eps_id'):
+        valor = datos.get(campo)
+        if valor is None:
+            continue
+        nuevo = valor.isoformat() if campo == 'fecha_documento' else valor
+        if actual.get(campo) != nuevo:
+            antes[campo] = actual.get(campo)
+            despues[campo] = nuevo
+            actual[campo] = nuevo
+    historial = list(actual.get('historial_ediciones') or [])
+    historial.append({
+        'fecha': datetime.now(timezone.utc).isoformat(),
+        'usuario_id': actor.usuario_id,
+        'motivo': datos['motivo'],
+        'antes': antes,
+        'despues': despues,
+    })
+    actual['historial_ediciones'] = historial
+    recibido.datos = actual
+    db.commit()
+    db.refresh(recibido)
+    return {k: v for k, v in recibido.datos.items() if k not in ('texto', 'simulado', 'tiene_pdf')}
+
+
+def descartar_recepcion(db, actor, documento_id, datos):
+    recibido = recepcion_pendiente(db, actor, documento_id)
+    recibido.estado = 'descartado'
+    recibido.descartado_por = actor.usuario_id
+    recibido.descartado_en = datetime.now(timezone.utc)
+    recibido.motivo_descarte = datos['motivo']
+    db.commit()
+    db.refresh(recibido)
+    return {'id': recibido.id, 'estado': recibido.estado, 'motivo_descarte': recibido.motivo_descarte}
+
+
+def editar_documento(db, actor, tramite_id, documento_id, datos, hoy):
+    exigir(actor, 'configuracion.gestionar')
+    t = repo.obtener_tramite(db, actor, tramite_id, bloquear=True)
+    if getattr(t, 'anulado_por_error', False):
+        raise Conflicto('El expediente fue anulado por error.')
+    if t.version != datos['version']:
+        raise Conflicto('El expediente cambió. Actualiza antes de editar el documento.')
+    doc = repo.obtener_documento(db, actor, documento_id)
+    if doc.tramite_id != t.id:
+        raise DatosInvalidos('El documento pertenece a otro expediente.')
+    if doc.estado_validacion in repo.ESTADOS_DOC_ANULADO:
+        raise Conflicto('Un documento anulado o reemplazado no se puede editar.')
+    cambios = []
+    if datos.get('titulo') and datos['titulo'] != doc.titulo:
+        cambios.append(f"título: '{doc.titulo}' -> '{datos['titulo']}'")
+        doc.titulo = datos['titulo']
+    if datos.get('referencia') and datos['referencia'] != doc.referencia:
+        cambios.append(f"referencia: '{doc.referencia}' -> '{datos['referencia']}'")
+        doc.referencia = datos['referencia']
+    detalle = f"{datos['motivo']} ({'; '.join(cambios)})" if cambios else datos['motivo']
+    act = _nueva(t, actor, 'editar_documento_metadatos', 'Corrección de metadatos de documento',
+                 {'documento_id': doc.id, 'detalle': detalle, 'fecha_acreditada': hoy})
+    _guardar(db, t, act)
+    return {'documento_id': doc.id, 'titulo': doc.titulo, 'referencia': doc.referencia, 'version': t.version}
+
+
+def anular_documento(db, actor, tramite_id, documento_id, datos, hoy):
+    exigir(actor, 'configuracion.gestionar')
+    t = repo.obtener_tramite(db, actor, tramite_id, bloquear=True)
+    if getattr(t, 'anulado_por_error', False):
+        raise Conflicto('El expediente fue anulado por error.')
+    if t.version != datos['version']:
+        raise Conflicto('El expediente cambió. Actualiza antes de anular el documento.')
+    doc = repo.obtener_documento(db, actor, documento_id)
+    if doc.tramite_id != t.id:
+        raise DatosInvalidos('El documento pertenece a otro expediente.')
+    if doc.visibilidad == 'publica':
+        raise Conflicto('Retira primero la publicación antes de anular un documento público.')
+    if doc.estado_validacion in repo.ESTADOS_DOC_ANULADO:
+        raise Conflicto('El documento ya fue anulado o reemplazado.')
+    reemplazo_id = datos.get('documento_reemplazo_id')
+    if reemplazo_id:
+        if reemplazo_id == doc.id:
+            raise DatosInvalidos('El documento de reemplazo debe ser distinto al anulado.')
+        reemplazo = repo.obtener_documento(db, actor, reemplazo_id)
+        if reemplazo.tramite_id != t.id:
+            raise DatosInvalidos('El documento de reemplazo pertenece a otro expediente.')
+        if reemplazo.estado_validacion in repo.ESTADOS_DOC_ANULADO:
+            raise DatosInvalidos('El documento de reemplazo también está anulado.')
+    doc.estado_validacion = 'reemplazado' if reemplazo_id else 'anulado'
+    doc.reemplazado_por = reemplazo_id
+    doc.visibilidad = 'interna'
+    doc.anulado_por = actor.usuario_id
+    doc.anulado_en = datetime.now(timezone.utc)
+    doc.motivo_anulacion = datos['motivo']
+    detalle = f"{datos['motivo']} · reemplazo: {reemplazo_id}" if reemplazo_id else datos['motivo']
+    act = _nueva(t, actor, 'anular_documento',
+                 'Documento reemplazado por corrección' if reemplazo_id else 'Documento anulado por error',
+                 {'documento_id': doc.id, 'detalle': detalle, 'fecha_acreditada': hoy})
+    _guardar(db, t, act)
+    return {'documento_id': doc.id, 'estado_validacion': doc.estado_validacion,
+            'reemplazado_por': doc.reemplazado_por, 'visibilidad': doc.visibilidad, 'version': t.version}
+
+
+def editar_tramite(db, actor, tramite_id, datos, hoy):
+    exigir(actor, 'configuracion.gestionar')
+    t = repo.obtener_tramite(db, actor, tramite_id, bloquear=True)
+    if t.estado in FINALES or getattr(t, 'anulado_por_error', False):
+        raise Conflicto('Solo se pueden editar expedientes abiertos.')
+    if t.version != datos['version']:
+        raise Conflicto('El expediente cambió. Actualiza antes de editarlo.')
+    if datos.get('fecha_inicio'):
+        if datos['fecha_inicio'] > hoy:
+            raise DatosInvalidos('La fecha de inicio no puede ser futura.')
+        if t.fecha_fin and datos['fecha_inicio'] > t.fecha_fin:
+            raise DatosInvalidos('La fecha de inicio no puede ser posterior al cierre.')
+    cambios = []
+    if datos.get('titulo') and datos['titulo'] != t.titulo:
+        cambios.append(f"título: '{t.titulo}' -> '{datos['titulo']}'")
+        t.titulo = datos['titulo']
+    if datos.get('fecha_inicio') and datos['fecha_inicio'] != t.fecha_inicio:
+        cambios.append(f"fecha_inicio: '{t.fecha_inicio}' -> '{datos['fecha_inicio']}'")
+        t.fecha_inicio = datos['fecha_inicio']
+    detalle = f"{datos['motivo']} ({'; '.join(cambios)})" if cambios else datos['motivo']
+    act = _nueva(t, actor, 'editar_expediente_metadatos', 'Corrección de metadatos del expediente',
+                 {'detalle': detalle, 'fecha_acreditada': hoy})
+    _guardar(db, t, act)
+    return expediente(db, t, hoy)
+
+
+def anular_tramite_error(db, actor, tramite_id, datos, hoy):
+    exigir(actor, 'configuracion.gestionar')
+    t = repo.obtener_tramite(db, actor, tramite_id, bloquear=True)
+    if t.version != datos['version']:
+        raise Conflicto('El expediente cambió. Actualiza antes de anular su registro.')
+    if getattr(t, 'anulado_por_error', False):
+        raise Conflicto('El expediente ya fue anulado por error.')
+    if t.estado in ('autorizado', 'no_autorizado'):
+        raise Conflicto('Un expediente con resolución emitida no puede anularse como error de registro.')
+    pub = db.scalars(select(Publicacion).where(Publicacion.tramite_id == t.id)).first()
+    if t.publicable or (pub and pub.publicada):
+        raise Conflicto('Retira primero la publicación antes de anular el registro del expediente.')
+    correcto_id = datos.get('tramite_correcto_id')
+    if correcto_id:
+        if correcto_id == t.id:
+            raise DatosInvalidos('El expediente correcto debe ser distinto al anulado.')
+        correcto = repo.obtener_tramite(db, actor, correcto_id)
+        if correcto.eps_id != t.eps_id or getattr(correcto, 'anulado_por_error', False):
+            raise DatosInvalidos('El expediente correcto debe corresponder a la misma EPS y estar vigente.')
+    ahora = datetime.now(timezone.utc)
+    detalle = f"{datos['motivo']} · expediente correcto: {correcto_id}" if correcto_id else datos['motivo']
+    act = _nueva(t, actor, 'anular_expediente_error', 'Expediente anulado por error de registro',
+                 {'detalle': detalle, 'fecha_acreditada': hoy}, destino='concluido')
+    t.anulado_por_error = True
+    t.anulado_por = actor.usuario_id
+    t.anulado_en = ahora
+    t.motivo_anulacion = datos['motivo']
+    t.tramite_correcto_id = correcto_id
+    t.estado = 'concluido'
+    t.fecha_fin = max(hoy, t.fecha_inicio) if t.fecha_inicio else hoy
+    t.responsable = None
+    for asig in db.scalars(select(Asignacion).where(Asignacion.tramite_id == t.id, Asignacion.fin.is_(None))):
+        asig.fin = ahora
+    for alerta in db.scalars(select(Alerta).where(Alerta.tramite_id == t.id, Alerta.atendida.is_(False))):
+        alerta.atendida = True
+    _guardar(db, t, act)
+    return {'tramite_id': t.id, 'anulado_por_error': True, 'estado': t.estado,
+            'tramite_correcto_id': t.tramite_correcto_id, 'version': t.version}
