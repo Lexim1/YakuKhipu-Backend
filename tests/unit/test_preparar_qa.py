@@ -19,5 +19,7 @@ def test_instalacion_qa_incluye_revocacion_oidc(tmp_path):
     assert "CREATE ROLE yakukhipu_pdf_worker" not in sql
     assert "REVOKE DELETE ON TABLE public.tramite, public.documento" in sql
     assert "procesamiento_pdf_sha256" in sql
+    assert "anulado_por_error" in sql
+    assert "motivo_descarte" in sql
     for sentencia in sentencias:
         parse_sql(sentencia)

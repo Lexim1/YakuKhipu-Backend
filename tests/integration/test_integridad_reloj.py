@@ -32,10 +32,15 @@ def base():
 
 
 def test_portal_conserva_escrituras_sin_borrar_expedientes(base):
-    for tabla in ('tramite', 'documento'):
+    for tabla in ('tramite', 'documento', 'fragmento', 'documento_recibido', 'fuente',
+                  'lote_importacion', 'registro_fuente', 'publicacion', 'alerta', 'encargo',
+                  'conversacion', 'mensaje'):
         assert not base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', :t, 'DELETE')"), {'t': tabla})
+    for tabla in ('tramite', 'documento'):
         for permiso in ('SELECT', 'INSERT', 'UPDATE'):
             assert base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', :t, :p)"), {'t': tabla, 'p': permiso})
+    for tabla in ('fuente', 'lote_importacion'):
+        assert not base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', :t, 'UPDATE')"), {'t': tabla})
 
 
 def test_documentos_y_plazos_del_mismo_expediente(base):

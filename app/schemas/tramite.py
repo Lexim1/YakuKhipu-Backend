@@ -70,3 +70,59 @@ class RevisionVisibilidad(Entrada):
     visibilidad: Literal['interna', 'partes']
     motivo: str = Field(min_length=3, max_length=1000)
     version: int = Field(ge=1)
+
+
+class EdicionRecepcion(Entrada):
+    titulo: str | None = Field(default=None, min_length=3, max_length=200)
+    referencia: str | None = Field(default=None, min_length=2, max_length=120)
+    fecha_documento: date | None = None
+    eps_id: str | None = Field(default=None, min_length=3, max_length=80)
+    motivo: str = Field(min_length=3, max_length=1000)
+
+    @model_validator(mode='after')
+    def al_menos_un_campo(self):
+        if not any((self.titulo, self.referencia, self.fecha_documento, self.eps_id)):
+            raise ValueError('Indica al menos un metadato a corregir en recepción.')
+        return self
+
+
+class DescarteRecepcion(Entrada):
+    motivo: str = Field(min_length=3, max_length=1000)
+
+
+class EdicionDocumento(Entrada):
+    titulo: str | None = Field(default=None, min_length=3, max_length=200)
+    referencia: str | None = Field(default=None, min_length=2, max_length=120)
+    motivo: str = Field(min_length=3, max_length=1000)
+    version: int = Field(ge=1)
+
+    @model_validator(mode='after')
+    def al_menos_un_campo(self):
+        if not any((self.titulo, self.referencia)):
+            raise ValueError('Indica el título o la referencia a corregir.')
+        return self
+
+
+class AnulacionDocumento(Entrada):
+    motivo: str = Field(min_length=3, max_length=1000)
+    documento_reemplazo_id: str | None = Field(default=None, min_length=3, max_length=120)
+    version: int = Field(ge=1)
+
+
+class EdicionTramite(Entrada):
+    titulo: str | None = Field(default=None, min_length=3, max_length=250)
+    fecha_inicio: date | None = None
+    motivo: str = Field(min_length=3, max_length=1000)
+    version: int = Field(ge=1)
+
+    @model_validator(mode='after')
+    def al_menos_un_campo(self):
+        if not any((self.titulo, self.fecha_inicio)):
+            raise ValueError('Indica el título o la fecha de inicio a corregir.')
+        return self
+
+
+class AnulacionTramite(Entrada):
+    motivo: str = Field(min_length=3, max_length=1000)
+    tramite_correcto_id: str | None = Field(default=None, min_length=3, max_length=80)
+    version: int = Field(ge=1)

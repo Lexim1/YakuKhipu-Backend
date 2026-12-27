@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = '0d6f7e6347698ea7da9e308526fffa2b1415d6e2'
 MIGRACIONES = ('20261216_integridad_expediente.sql', '20261220_permisos_expedientes.sql',
                '20261222_reglas_rgt.sql', '20261223_importes_ds06.sql',
-               '20261224_duplicados_recepcion.sql')
+               '20261224_duplicados_recepcion.sql', '20261227_permisos_crud_logicos.sql')
 IMPORTES_DS06 = {'depreciacion_amortizacion', 'impuesto_renta'}
 
 
@@ -225,10 +225,15 @@ class Auditoria:
                 ('propuesta_documento_expediente','suspension_plazo_expediente','suspension_documento_expediente',
                  'prorroga_plazo_expediente','prorroga_documento_expediente','recepcion_eps','recepcion_tramite_eps') AND convalidated""").fetchone()[0]
             exigir(validated == 7, 'Faltan FK validadas')
+            for tabla in ('tramite', 'documento', 'fragmento', 'documento_recibido', 'fuente',
+                          'lote_importacion', 'registro_fuente', 'publicacion', 'alerta', 'encargo',
+                          'conversacion', 'mensaje'):
+                exigir(not db.execute("SELECT has_table_privilege('yakukhipu_final_api',%s,'DELETE')", (tabla,)).fetchone()[0], 'DELETE sigue concedido en '+tabla)
             for tabla in ('tramite', 'documento'):
-                exigir(not db.execute("SELECT has_table_privilege('yakukhipu_final_api',%s,'DELETE')", (tabla,)).fetchone()[0], 'DELETE sigue concedido')
                 for permiso in ('SELECT','INSERT','UPDATE'):
                     exigir(db.execute("SELECT has_table_privilege('yakukhipu_final_api',%s,%s)", (tabla, permiso)).fetchone()[0], 'Se perdió '+permiso)
+            for tabla in ('fuente', 'lote_importacion'):
+                exigir(not db.execute("SELECT has_table_privilege('yakukhipu_final_api',%s,'UPDATE')", (tabla,)).fetchone()[0], 'UPDATE sigue concedido en '+tabla)
         self.registrar({'caso': 'backfill_FK_trigger_privilegios', 'resultado': 'correcto'})
 
     def run(self):
@@ -269,6 +274,9 @@ class Auditoria:
         self.migrar(migrated, '20261224_duplicados_recepcion.sql')
         exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
                'Reaplicar índice de duplicados alteró el esquema o el contenido')
+        self.migrar(migrated, '20261227_permisos_crud_logicos.sql')
+        exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
+               'Reaplicar permisos CRUD lógicos alteró el esquema o el contenido')
         self.registrar({'caso': 'reaplicacion', 'integridad': '42710 sin cambios', 'permisos': 'idempotente'})
         ds06_invalido = self.crear(self.prefijo+'_ds06_invalido', baseline)
         with self.conectar(ds06_invalido) as db:

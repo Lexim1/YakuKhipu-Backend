@@ -47,13 +47,21 @@ def entorno(monkeypatch):
         db.add(Usuario(id=uid,nombre_visible=uid,perfil=perfil,eps_id=eid,activo=True,
                        rol_id="jefatura_dre" if perfil=="sunass" else "eps",credenciales_version=1))
     from app.models.seguridad import RolPermiso
-    permisos = ["expediente.consultar","trazabilidad.consultar","alerta.consultar","agente.consultar",
-        "evaluacion.validar","acto_externo.registrar","requerimiento.registrar","respuesta.verificar",
-        "recepcion.gestionar","publicacion.gestionar","asignacion.gestionar","eps.respuesta_informar"]
-    for rol in ("jefatura_dre","eps"):
-        for i, permiso in enumerate(permisos):
-            row = RolPermiso(rol_id=rol,permiso_id=permiso)
-            row.id = rol+str(i)
+    permisos_por_rol = {
+        "jefatura_dre": [
+            "expediente.consultar", "trazabilidad.consultar", "alerta.consultar", "agente.consultar",
+            "ficha360.consultar", "dashboard.consultar", "reporte.consultar", "configuracion.gestionar",
+            "evaluacion.validar", "acto_externo.registrar", "requerimiento.registrar", "respuesta.verificar",
+            "recepcion.gestionar", "publicacion.gestionar", "asignacion.gestionar",
+        ],
+        "eps": [
+            "expediente.consultar", "trazabilidad.consultar", "agente.consultar", "eps.respuesta_informar",
+        ],
+    }
+    for rol, lista in permisos_por_rol.items():
+        for i, permiso in enumerate(lista):
+            row = RolPermiso(rol_id=rol, permiso_id=permiso)
+            row.id = rol + str(i)
             db.add(row)
     for tid,eid in [('caso-a','eps-a'),('caso-b','eps-b')]:
         db.add(Tramite(id=tid,procedimiento='CPI',eps_id=eid,titulo='Expediente de prueba aislada',estado='en_evaluacion',paso_actual=7,etapa='Firma',responsable='SRT',
@@ -148,7 +156,7 @@ def test_recorrido_sunass_eps_resolucion_publicacion_ciudadania(entorno):
     assert e.client.get('/api/publico/documentos/caso-a-publico/contenido').status_code==200
 
 
-@pytest.mark.parametrize('uid',['operador'])
+@pytest.mark.parametrize('uid',['operador','empresa-a'])
 def test_agente_institucional_fuentes_filtradas_y_memoria(entorno,uid):
     entrar(entorno,uid)
     r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Qué dice el documento de los medidores?'})
@@ -281,4 +289,4 @@ def test_conversacion_institucional_no_se_comparte_entre_perfiles(entorno):
     assert r.status_code==200,r.text
     entrar(entorno,'empresa-a')
     r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Y el plazo?','conversacion_id':r.json()['conversacion_id']})
-    assert r.status_code==403,r.text
+    assert r.status_code==404,r.text

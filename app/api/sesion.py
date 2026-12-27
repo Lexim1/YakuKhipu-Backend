@@ -84,10 +84,11 @@ async def salida_notificada(request: Request, db: Session = Depends(get_db)):
 
 def _vista(db: Session, u: Usuario) -> dict:
     eps = db.get(Eps, u.eps_id) if u.eps_id else None
-    return {"rol_id":u.rol_id, "permisos":sesion.cargar(db,u.rol_id), "usuario_id": u.id, "nombre": u.nombre_visible, "perfil": u.perfil, "eps_id": u.eps_id,
-            "eps": eps.nombre if eps else None, "simulado": False,
+    permisos = sesion.cargar(db, u.rol_id)
+    return {"rol_id": u.rol_id, "permisos": permisos, "usuario_id": u.id, "nombre": u.nombre_visible, "perfil": u.perfil,
+            "eps_id": u.eps_id, "eps": eps.nombre if eps else None, "simulado": False,
             "asistente_habilitado": bool(settings.chat_enabled and settings.llm_enabled
-                and u.perfil == "sunass" and "agente.consultar" in sesion.cargar(db,u.rol_id))}
+                and u.perfil in ("sunass", "eps") and "agente.consultar" in permisos)}
 
 
 @router.get("", response_model=Sesion, summary="Sesión actual")

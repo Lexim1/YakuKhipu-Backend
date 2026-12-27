@@ -37,6 +37,11 @@ class Tramite(Base):
     ficha_agente: Mapped[dict | None] = mapped_column(JSON)                # eventos y cifras con su fuente
     actualizado: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                   onupdate=func.now())
+    anulado_por_error: Mapped[bool] = mapped_column(default=False, server_default="false")
+    anulado_por: Mapped[str | None] = mapped_column(String(80), ForeignKey("usuario.id"))
+    anulado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_anulacion: Mapped[str | None] = mapped_column(Text)
+    tramite_correcto_id: Mapped[str | None] = mapped_column(String(80), ForeignKey("tramite.id"))
 
     __mapper_args__ = {"version_id_col": version}
 

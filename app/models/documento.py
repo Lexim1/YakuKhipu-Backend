@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import JSON, Boolean, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.db import Base
@@ -20,6 +22,10 @@ class Documento(Base):
     archivo: Mapped[str | None] = mapped_column(Text)
     paginas: Mapped[int | None] = mapped_column(Integer)
     simulado: Mapped[bool] = mapped_column(default=False)
+    reemplazado_por: Mapped[str | None] = mapped_column(String(120), ForeignKey("documento.id"))
+    motivo_anulacion: Mapped[str | None] = mapped_column(Text)
+    anulado_por: Mapped[str | None] = mapped_column(String(80), ForeignKey("usuario.id"))
+    anulado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Fragmento(Base):

@@ -21,7 +21,8 @@ INCLUDES = ["\\ir migraciones/20261215_revocacion_oidc.sql",
             "\\ir migraciones/20261220_permisos_expedientes.sql",
             "\\ir migraciones/20261222_reglas_rgt.sql",
             "\\ir migraciones/20261223_importes_ds06.sql",
-            "\\ir migraciones/20261224_duplicados_recepcion.sql"]
+            "\\ir migraciones/20261224_duplicados_recepcion.sql",
+            "\\ir migraciones/20261227_permisos_crud_logicos.sql"]
 
 
 def exportar(destino: Path | None = None):
@@ -68,6 +69,10 @@ def exportar(destino: Path | None = None):
             sentencias.append(RawStream()(raw.stmt))
     duplicados = (ROOT / 'sql/migraciones/20261224_duplicados_recepcion.sql').read_text(encoding='utf-8')
     for raw in parse_sql(duplicados):
+        if type(raw.stmt).__name__ in DDL:
+            sentencias.append(RawStream()(raw.stmt))
+    crud_logicos = (ROOT / 'sql/migraciones/20261227_permisos_crud_logicos.sql').read_text(encoding='utf-8')
+    for raw in parse_sql(crud_logicos):
         if type(raw.stmt).__name__ in DDL:
             sentencias.append(RawStream()(raw.stmt))
     destino = destino or ROOT / "sql/local/qa_instalacion.json"

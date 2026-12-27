@@ -21,6 +21,7 @@ from ..auth.permisos import exigir
 PROCEDIMIENTOS = ("CPI", "UFI", "RP")
 
 VISIBLES = {"sunass": {"interna", "partes", "publica"}, "eps": {"partes", "publica"}, "publico": {"publica"}}
+ESTADOS_DOC_ANULADO = ("anulado", "reemplazado")
 
 
 def empresas_operativas():
@@ -57,6 +58,8 @@ def puede_ver(db: Session, actor: Actor, t: Tramite) -> bool:
         return False
     if t.simulado and excluir_documentos_de_prueba(actor):
         return False
+    if getattr(t, "anulado_por_error", False):
+        return actor.perfil == "sunass" and actor.rol_id == "jefatura_dre"
     if actor.perfil == "sunass":
         if actor.rol_id in ("coordinacion_dre", "jefatura_dre"):
             return True
@@ -71,7 +74,11 @@ def puede_ver(db: Session, actor: Actor, t: Tramite) -> bool:
 
 
 def listar_tramites(db: Session, actor: Actor) -> list[Tramite]:
-    consulta = select(Tramite).where(Tramite.procedimiento.in_(PROCEDIMIENTOS),text('tramite.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)')).order_by(Tramite.id)
+    consulta = select(Tramite).where(
+        Tramite.procedimiento.in_(PROCEDIMIENTOS),
+        Tramite.anulado_por_error.is_(False),
+        text('tramite.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)'),
+    ).order_by(Tramite.id)
     if excluir_documentos_de_prueba(actor):
         consulta = consulta.where(Tramite.simulado.is_(False))
     if actor.perfil != 'publico' and 'expediente.consultar' not in actor.permisos:
@@ -98,6 +105,7 @@ def listar_tramites(db: Session, actor: Actor) -> list[Tramite]:
 def obtener_documento(db: Session, actor: Actor, documento_id: str) -> Documento:
     doc = db.get(Documento, documento_id)
     if (doc is None or doc.visibilidad not in VISIBLES[actor.perfil]
+            or (actor.perfil != "sunass" and doc.estado_validacion in ESTADOS_DOC_ANULADO)
             or (doc.simulado and excluir_documentos_de_prueba(actor))):
         raise NoEncontrado("El documento no existe o no tienes acceso.")
     if not db.execute(text('SELECT presente FROM registro_fuente WHERE canonical_id=:id'),{'id':doc.id}).scalar():
@@ -111,6 +119,8 @@ def documentos_visibles(db: Session,actor: Actor,tramite_id: str) -> list[Docume
     consulta = select(Documento).where(Documento.tramite_id==tramite_id,
         Documento.visibilidad.in_(VISIBLES[actor.perfil]),
         text('documento.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)'))
+    if actor.perfil != "sunass":
+        consulta = consulta.where(Documento.estado_validacion.notin_(ESTADOS_DOC_ANULADO))
     if excluir_documentos_de_prueba(actor):
         consulta = consulta.where(Documento.simulado.is_(False))
     return list(db.scalars(consulta.order_by(Documento.id)))
@@ -122,6 +132,7 @@ def fragmentos_visibles(db: Session, actor: Actor, tramite_id: str) -> list[Frag
     consulta = (select(Fragmento).join(Documento, Documento.id == Fragmento.documento_id)
                 .where(Fragmento.tramite_id == tramite_id, Fragmento.requiere_ocr.is_(False),
                        Documento.visibilidad.in_(VISIBLES[actor.perfil]),
+                       Documento.estado_validacion.notin_(ESTADOS_DOC_ANULADO),
                        text('documento.id IN (SELECT canonical_id FROM registro_fuente WHERE presente)'))
                 .order_by(Fragmento.documento_id, Fragmento.pagina_pdf))
     if excluir_documentos_de_prueba(actor):
@@ -135,7 +146,7 @@ def publicacion(db: Session, caso_id: str) -> Publicacion:
         raise NoEncontrado("No encontramos esa decisión publicada.")
     t = db.get(Tramite, pub.tramite_id)
     activo = db.execute(text('SELECT presente FROM registro_fuente WHERE canonical_id=:id'),{'id':pub.tramite_id}).scalar()
-    if (t is None or t.procedimiento not in PROCEDIMIENTOS or not t.publicable or not activo
-            or not publicacion_operativa(pub, t)):
+    if (t is None or t.procedimiento not in PROCEDIMIENTOS or getattr(t, "anulado_por_error", False)
+            or not t.publicable or not activo or not publicacion_operativa(pub, t)):
         raise NoEncontrado("No encontramos esa decisión publicada.")
     return pub
