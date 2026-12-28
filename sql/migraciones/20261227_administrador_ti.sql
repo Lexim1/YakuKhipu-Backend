@@ -1,5 +1,9 @@
 -- Alta aditiva e idempotente del perfil técnico Administrador TI (sin acceso a expedientes ni PDFs).
 BEGIN;
+ALTER TABLE seguridad.rol DROP CONSTRAINT IF EXISTS rol_id_check;
+ALTER TABLE seguridad.rol ADD CONSTRAINT rol_id_check
+ CHECK (id IN ('analista_srt', 'coordinacion_dre', 'jefatura_dre', 'administracion_ti', 'eps'));
+
 INSERT INTO seguridad.rol(id, nombre, perfil)
  VALUES ('administracion_ti', 'Administrador TI', 'sunass')
  ON CONFLICT (id) DO NOTHING;
