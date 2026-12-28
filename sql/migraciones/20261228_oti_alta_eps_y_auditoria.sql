@@ -25,7 +25,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS identidad_oidc_usuario_uniq
  ON seguridad.identidad_oidc(usuario_id);
 
 -- Alta controlada de cuentas y vínculo OIDC: nunca concede DELETE ni UPDATE sobre perfil/eps_id/alta_id.
-GRANT INSERT (id, nombre_visible, perfil, eps_id, rol_id, activo, alta_id, correo)
+GRANT INSERT (id, nombre_visible, perfil, eps_id, rol_id, activo, credenciales_version, alta_id, correo)
  ON public.usuario TO yakukhipu_final_api;
 GRANT INSERT (issuer, subject, usuario_id)
  ON seguridad.identidad_oidc TO yakukhipu_final_api;

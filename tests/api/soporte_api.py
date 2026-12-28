@@ -187,7 +187,7 @@ class Memoria:
                     'objetivo_tipo': params['objetivo_tipo'],
                     'objetivo_id': params['objetivo_id'],
                     'eps_id': params['eps_id'],
-                    'alta_id': params['alta_id'],
+                    'alta_id': params['alta_id'] or None,
                     'motivo': params['motivo'],
                     'estado_anterior': _json.loads(params['estado_anterior']) if params['estado_anterior'] else None,
                     'estado_nuevo': _json.loads(params['estado_nuevo']) if params['estado_nuevo'] else None,

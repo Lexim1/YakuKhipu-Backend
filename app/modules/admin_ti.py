@@ -51,8 +51,8 @@ def _registrar_auditoria(
                 actor_id, accion, objetivo_tipo, objetivo_id, eps_id, alta_id,
                 motivo, estado_anterior, estado_nuevo, resultado
             ) VALUES (
-                :actor_id, :accion, :objetivo_tipo, :objetivo_id, :eps_id, CAST(:alta_id AS uuid),
-                :motivo, CAST(:estado_anterior AS jsonb), CAST(:estado_nuevo AS jsonb), :resultado
+                :actor_id, :accion, :objetivo_tipo, :objetivo_id, :eps_id, CAST(NULLIF(:alta_id, '') AS uuid),
+                :motivo, CAST(NULLIF(:estado_anterior, '') AS jsonb), CAST(NULLIF(:estado_nuevo, '') AS jsonb), :resultado
             )
         """),
         {
@@ -61,10 +61,10 @@ def _registrar_auditoria(
             "objetivo_tipo": objetivo_tipo,
             "objetivo_id": objetivo_id,
             "eps_id": eps_id,
-            "alta_id": alta_id,
+            "alta_id": alta_id or "",
             "motivo": motivo[:1000],
-            "estado_anterior": json.dumps(estado_anterior, ensure_ascii=False) if estado_anterior is not None else None,
-            "estado_nuevo": json.dumps(estado_nuevo, ensure_ascii=False) if estado_nuevo is not None else None,
+            "estado_anterior": json.dumps(estado_anterior, ensure_ascii=False) if estado_anterior is not None else "",
+            "estado_nuevo": json.dumps(estado_nuevo, ensure_ascii=False) if estado_nuevo is not None else "",
             "resultado": resultado,
         },
     )
