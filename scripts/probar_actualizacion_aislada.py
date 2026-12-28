@@ -22,6 +22,7 @@ IMPORTES_DS06 = {'depreciacion_amortizacion', 'impuesto_renta'}
 ROL_TI = ('administracion_ti',)
 PERMISOS_TI = ('operacion_ti.consultar', 'operacion_ti.mantener', 'usuarios.gestionar')
 VISTA_TI = ('administracion_ti',)
+SECUENCIAS_NUEVAS = {('seguridad', 'auditoria_ti_id_seq')}
 
 
 def exigir(condicion, mensaje):
@@ -170,8 +171,11 @@ class Auditoria:
                     sql.SQL(',').join(expresiones), sql.Identifier(schema), sql.Identifier(table),
                     sql.SQL(clausula))
                 resultados[schema+'.'+table] = list(db.execute(statement,parametros).fetchone())
-            resultados['_secuencias'] = [list(r) for r in db.execute("""SELECT schemaname,sequencename,last_value
-                FROM pg_sequences WHERE schemaname IN ('public','seguridad') ORDER BY 1,2""")]
+            resultados['_secuencias'] = [
+                list(r) for r in db.execute("""SELECT schemaname,sequencename,last_value
+                    FROM pg_sequences WHERE schemaname IN ('public','seguridad') ORDER BY 1,2""")
+                if not (excluir_catalogo_nuevo and (r[0], r[1]) in SECUENCIAS_NUEVAS)
+            ]
         return resultados
 
     def esquema(self, base):
@@ -263,6 +267,8 @@ class Auditoria:
                    'El origen histórico ya contiene permisos TI; no pueden excluirse de la preservación')
             exigir(db.execute('SELECT count(*) FROM seguridad.vista WHERE id=ANY(%s)',(list(VISTA_TI),)).fetchone()[0]==0,
                    'El origen histórico ya contiene la vista TI; no puede excluirse de la preservación')
+            exigir(db.execute("SELECT to_regclass('seguridad.auditoria_ti')").fetchone()[0] is None,
+                   'El origen histórico ya contiene seguridad.auditoria_ti')
         migrated = self.crear(self.prefijo+'_valida', baseline)
         for migration in MIGRACIONES:
             self.migrar(migrated, migration)
@@ -277,6 +283,8 @@ class Auditoria:
                    'No se instalaron los permisos de Administrador TI')
             exigir(db.execute('SELECT count(*) FROM seguridad.vista WHERE id=ANY(%s)',(list(VISTA_TI),)).fetchone()[0]==len(VISTA_TI),
                    'No se instaló la vista Administrador TI')
+            exigir(db.execute("SELECT to_regclass('seguridad.auditoria_ti')").fetchone()[0] is not None,
+                   'No se instaló la tabla seguridad.auditoria_ti')
         self.registrar({'caso':'alta_catalogo_prevista','reglas_nuevas':len(POR_ID),'tabla':'public.regla_plazo'})
         self.registrar({'caso': 'preservacion_todas_tablas', 'tablas': len(original_cols), 'datos': valor_decimal})
         self.registrar({'caso': 'mapeo_ds06', 'columnas': sorted(IMPORTES_DS06),
