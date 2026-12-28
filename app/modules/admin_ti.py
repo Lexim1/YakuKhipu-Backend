@@ -172,14 +172,15 @@ def actualizar_usuario(db: Session, actor: Actor, usuario_id: str, datos: dict) 
         raise DatosInvalidos("El rol indicado no corresponde al perfil de esta cuenta.")
 
     cambios = []
-    if nuevo_activo is not None and bool(usuario.activo) != bool(nuevo_activo):
+    cambia_activo = nuevo_activo is not None and bool(usuario.activo) != bool(nuevo_activo)
+    cambia_rol = nuevo_rol is not None and usuario.rol_id != nuevo_rol
+    if cambia_activo:
         cambios.append(f"activo: {bool(usuario.activo)} -> {bool(nuevo_activo)}")
-        usuario.activo = bool(nuevo_activo)
-    if nuevo_rol is not None and usuario.rol_id != nuevo_rol:
+    if cambia_rol:
         cambios.append(f"rol_id: {usuario.rol_id} -> {nuevo_rol}")
-        usuario.rol_id = nuevo_rol
 
     if cambios:
+        # Revocar primero las sesiones activas con marca >= creada antes de disparar usuario_revoca.
         ahora = datetime.now(timezone.utc)
         for ses in db.scalars(select(SesionPersistente).where(
             SesionPersistente.usuario_id == usuario.id,
@@ -187,6 +188,11 @@ def actualizar_usuario(db: Session, actor: Actor, usuario_id: str, datos: dict) 
         )):
             ses.revocada_en = max(ahora, ses.creada)
             ses.motivo_revocacion = f"Cambio de cuenta por Administración TI ({actor.usuario_id})"
+        db.flush()
+        if cambia_activo:
+            usuario.activo = bool(nuevo_activo)
+        if cambia_rol:
+            usuario.rol_id = nuevo_rol
         _auditar_ti(db, usuario.id, "revocacion", f"TI ({actor.usuario_id}): {datos['motivo']} ({'; '.join(cambios)})")
         db.commit()
         db.refresh(usuario)
