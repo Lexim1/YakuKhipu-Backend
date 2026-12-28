@@ -56,7 +56,12 @@ def callback_oidc(request: Request, state: str = "", code: str = "", db: Session
         LOG.info("Ingreso OIDC rechazado")
         respuesta.headers["location"] = "/?acceso=fallido"
     else:
-        respuesta.headers["location"] = "/eps/tramites" if usuario.perfil == "eps" else "/sunass/expedientes"
+        if usuario.perfil == "eps":
+            respuesta.headers["location"] = "/eps/tramites"
+        elif usuario.rol_id == "administracion_ti":
+            respuesta.headers["location"] = "/sunass/administracion-ti"
+        else:
+            respuesta.headers["location"] = "/sunass/expedientes"
     return respuesta
 
 

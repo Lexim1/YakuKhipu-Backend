@@ -22,7 +22,8 @@ INCLUDES = ["\\ir migraciones/20261215_revocacion_oidc.sql",
             "\\ir migraciones/20261222_reglas_rgt.sql",
             "\\ir migraciones/20261223_importes_ds06.sql",
             "\\ir migraciones/20261224_duplicados_recepcion.sql",
-            "\\ir migraciones/20261227_permisos_crud_logicos.sql"]
+            "\\ir migraciones/20261227_permisos_crud_logicos.sql",
+            "\\ir migraciones/20261227_administrador_ti.sql"]
 
 
 def exportar(destino: Path | None = None):
@@ -74,6 +75,10 @@ def exportar(destino: Path | None = None):
     crud_logicos = (ROOT / 'sql/migraciones/20261227_permisos_crud_logicos.sql').read_text(encoding='utf-8')
     for raw in parse_sql(crud_logicos):
         if type(raw.stmt).__name__ in DDL:
+            sentencias.append(RawStream()(raw.stmt))
+    admin_ti = (ROOT / 'sql/migraciones/20261227_administrador_ti.sql').read_text(encoding='utf-8')
+    for raw in parse_sql(admin_ti):
+        if type(raw.stmt).__name__ in DDL or type(raw.stmt).__name__ == 'InsertStmt':
             sentencias.append(RawStream()(raw.stmt))
     destino = destino or ROOT / "sql/local/qa_instalacion.json"
     destino.parent.mkdir(parents=True, exist_ok=True)

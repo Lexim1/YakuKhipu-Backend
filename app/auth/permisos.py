@@ -3,7 +3,13 @@ from sqlalchemy import select
 from ..core.errores import AccesoDenegado
 from ..models.seguridad import RolPermiso
 
-ROLES = {'analista_srt': 'sunass', 'coordinacion_dre': 'sunass', 'jefatura_dre': 'sunass', 'eps': 'eps'}
+ROLES = {
+    'analista_srt': 'sunass',
+    'coordinacion_dre': 'sunass',
+    'jefatura_dre': 'sunass',
+    'administracion_ti': 'sunass',
+    'eps': 'eps',
+}
 ACCIONES = {
     'validar_expediente': 'evaluacion.validar', 'confirmar_vinculo': 'evaluacion.validar',
     'registrar_informe': 'evaluacion.validar',

@@ -41,6 +41,45 @@ def test_portal_conserva_escrituras_sin_borrar_expedientes(base):
             assert base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', :t, :p)"), {'t': tabla, 'p': permiso})
     for tabla in ('fuente', 'lote_importacion'):
         assert not base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', :t, 'UPDATE')"), {'t': tabla})
+    assert base.scalar(text("SELECT has_column_privilege('yakukhipu_final_api', 'public.usuario', 'activo', 'UPDATE')"))
+    assert base.scalar(text("SELECT has_column_privilege('yakukhipu_final_api', 'public.usuario', 'rol_id', 'UPDATE')"))
+    assert not base.scalar(text("SELECT has_column_privilege('yakukhipu_final_api', 'public.usuario', 'perfil', 'UPDATE')"))
+    assert not base.scalar(text("SELECT has_column_privilege('yakukhipu_final_api', 'public.usuario', 'eps_id', 'UPDATE')"))
+    assert not base.scalar(text("SELECT has_table_privilege('yakukhipu_final_api', 'public.usuario', 'DELETE')"))
+
+
+def test_administrador_ti_postgres_y_segregacion(base, monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "qa")
+    monkeypatch.setattr(settings, "secret_key", "sesiones-locales-aisladas-de-integracion")
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: base)
+    ti_id = "ti-" + uuid4().hex[:12]
+    objetivo_id = "usr-" + uuid4().hex[:12]
+    base.execute(text("""
+        INSERT INTO usuario(id, nombre_visible, perfil, eps_id, rol_id) VALUES
+        (:ti, 'Admin TI Integración', 'sunass', NULL, 'administracion_ti'),
+        (:obj, 'Usuario Objetivo', 'sunass', NULL, 'analista_srt')
+    """), {"ti": ti_id, "obj": objetivo_id})
+    resp_obj = Response()
+    sesion.abrir(resp_obj, base.get(Usuario, objetivo_id), base)
+    resp_ti = Response()
+    sesion.abrir(resp_ti, base.get(Usuario, ti_id), base)
+    cookie_ti = SimpleCookie(resp_ti.headers["set-cookie"])
+    base.execute(text("SET LOCAL ROLE yakukhipu_final_api"))
+    with TestClient(app, base_url="https://portal.test") as cliente:
+        cliente.cookies.set(sesion.COOKIE, cookie_ti[sesion.COOKIE].value)
+        assert cliente.get("/api/admin-ti/estado").status_code == 200
+        assert cliente.get("/api/admin-ti/usuarios").status_code == 200
+        assert cliente.get("/api/tramites").json()["items"] == []
+        assert cliente.get("/api/recepcion").status_code == 403
+        upd = cliente.patch(
+            f"/api/admin-ti/usuarios/{objetivo_id}",
+            json={"activo": False, "motivo": "Baja temporal verificada en integración"},
+        )
+        assert upd.status_code == 200, upd.text
+        assert upd.json()["activo"] is False
+    base.execute(text("RESET ROLE"))
+    assert base.scalar(text("SELECT credenciales_version FROM usuario WHERE id=:id"), {"id": objetivo_id}) == 2
+    assert base.scalar(text("SELECT count(*) FROM seguridad.sesion WHERE usuario_id=:id AND revocada_en IS NULL"), {"id": objetivo_id}) == 0
 
 
 def test_documentos_y_plazos_del_mismo_expediente(base):
