@@ -496,8 +496,14 @@ def actualizar_usuario(db: Session, actor: Actor, usuario_id: str, datos: dict) 
             )
 
     if nuevo_activo is True and not usuario.activo:
-        if _identidad_de_usuario(db, usuario.id) is None:
+        identidad = _identidad_de_usuario(db, usuario.id)
+        if identidad is None:
             raise Conflicto("La cuenta aún no tiene identidad OIDC vinculada; completa el vínculo antes de activarla.")
+        if settings.app_env == "qa" and usuario.perfil == "eps" and usuario.alta_id is not None:
+            altas_keycloak.comprobar_identidad_habilitada(
+                issuer=identidad["issuer"], subject=identidad["subject"], alta_id=str(usuario.alta_id),
+                nombre_usuario=usuario.id, correo=usuario.correo or "",
+            )
 
     estado_anterior = {"activo": bool(usuario.activo), "rol_id": usuario.rol_id}
     cambia_activo = nuevo_activo is not None and bool(usuario.activo) != bool(nuevo_activo)
