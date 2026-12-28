@@ -71,7 +71,7 @@ def tomar(db):
         SELECT recepcion_id FROM procesamiento_pdf
         WHERE intentos<3 AND (estado='pendiente' OR (estado='procesando' AND tomado < now()-interval '20 minutes'))
         ORDER BY creado LIMIT 1 FOR UPDATE SKIP LOCKED
-    ) UPDATE procesamiento_pdf p SET estado='procesando', tomado=now(), intentos=intentos+1
+    ) UPDATE procesamiento_pdf p SET estado='procesando', tomado=now(), intentos=intentos+1, intentos_totales=intentos_totales+1
         FROM siguiente WHERE p.recepcion_id=siguiente.recepcion_id
         RETURNING p.recepcion_id, p.clave, p.sha256, p.bytes, p.intentos""")).mappings().one_or_none()
     db.commit()

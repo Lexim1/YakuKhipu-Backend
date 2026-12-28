@@ -9,6 +9,10 @@ from sqlalchemy.sql import operators
 
 
 class Result(list):
+    def __init__(self, items=(), *, rowcount=None):
+        super().__init__(items)
+        self.rowcount = len(self) if rowcount is None else rowcount
+
     def all(self): return list(self)
     def first(self): return self[0] if self else None
     def one_or_none(self): return self[0] if len(self) == 1 else (None if not self else (_ for _ in ()).throw(AssertionError('Múltiples filas')))
@@ -83,36 +87,152 @@ class Memoria:
             if sql.startswith('SELECT presente'): return Result([True])
             if sql == 'SELECT 1': return Result([1])
             if sql == 'DELETE FROM respuesta_cache':
+                n = len(self.tablas['respuesta_cache'])
                 self.tablas['respuesta_cache'].clear()
-                return Result()
+                return Result([], rowcount=n)
+            if 'FROM respuesta_cache' in sql and 'count(*)' in sql:
+                return Result([len(self.tablas['respuesta_cache'])])
+            if 'FROM usuario' in sql and 'GROUP BY rol_id' in sql:
+                por_rol = defaultdict(lambda: {'total': 0, 'activos': 0})
+                for u in self.tablas['usuario'].values():
+                    por_rol[u.rol_id]['total'] += 1
+                    if u.activo:
+                        por_rol[u.rol_id]['activos'] += 1
+                return Result([{'rol_id': r, **d} for r, d in sorted(por_rol.items())])
+            if 'SELECT count(*)::int FROM usuario' in sql:
+                return Result([len(self.tablas['usuario'])])
+            if 'FROM usuario u' in sql and 'LEFT JOIN eps e' in sql:
+                from datetime import datetime, timezone
+                ahora = datetime.now(timezone.utc)
+                usuarios = sorted(self.tablas['usuario'].values(),
+                                  key=lambda u: (u.perfil, u.rol_id, u.nombre_visible, u.id))
+                slice_u = usuarios[params['offset']:params['offset'] + params['limit']]
+                filas = []
+                for u in slice_u:
+                    eps = self.tablas['eps'].get(u.eps_id) if u.eps_id else None
+                    tiene_oidc = any(r['usuario_id'] == u.id for r in self.tablas['identidad_oidc'].values())
+                    ses_activas = sum(
+                        1 for s in self.tablas['sesion'].values()
+                        if s.usuario_id == u.id and s.revocada_en is None and s.vence > ahora
+                    )
+                    filas.append({
+                        'id': u.id, 'nombre_visible': u.nombre_visible, 'perfil': u.perfil,
+                        'rol_id': u.rol_id, 'eps_id': u.eps_id, 'eps': eps.nombre if eps else None,
+                        'activo': bool(u.activo), 'alta_id': getattr(u, 'alta_id', None),
+                        'correo': getattr(u, 'correo', None), 'tiene_oidc': tiene_oidc,
+                        'sesiones_activas': ses_activas,
+                    })
+                return Result(filas)
+            if 'FROM seguridad.sesion' in sql and 'count(*)' in sql:
+                from datetime import datetime, timezone
+                ahora = datetime.now(timezone.utc)
+                n = sum(1 for s in self.tablas['sesion'].values() if s.revocada_en is None and s.vence > ahora)
+                return Result([n])
+            if 'FROM seguridad.sesion s' in sql and 'LEFT JOIN usuario u' in sql:
+                from datetime import datetime, timezone
+                ahora = datetime.now(timezone.utc)
+                activas = sorted(
+                    [s for s in self.tablas['sesion'].values() if s.revocada_en is None and s.vence > ahora],
+                    key=lambda s: s.creada, reverse=True,
+                )
+                slice_s = activas[params['offset']:params['offset'] + params['limit']]
+                filas = []
+                for s in slice_s:
+                    u = self.tablas['usuario'].get(s.usuario_id)
+                    filas.append({
+                        'id': str(s.id), 'usuario_id': s.usuario_id,
+                        'nombre_visible': u.nombre_visible if u else s.usuario_id,
+                        'perfil': u.perfil if u else None, 'rol_id': u.rol_id if u else None,
+                        'creada': s.creada, 'vence': s.vence, 'oidc': bool(s.oidc_sid),
+                    })
+                return Result(filas)
             if 'FROM procesamiento_pdf GROUP BY estado' in sql:
                 conteo = defaultdict(int)
                 for f in self.tablas['procesamiento_pdf'].values():
                     conteo[f['estado']] += 1
                 return Result([{'estado': k, 'total': v} for k, v in conteo.items()])
+            if 'SELECT count(*)::int FROM procesamiento_pdf' in sql:
+                return Result([len(self.tablas['procesamiento_pdf'])])
             if 'FROM propuesta_agente GROUP BY estado' in sql:
                 return Result()
             if 'FROM calendario_dia WHERE validado' in sql:
                 return Result([{'dias_validados': 0, 'desde': None, 'hasta': None}])
             if 'FROM error_calidad_datos' in sql:
                 return Result([0])
-            if 'FROM seguridad.identidad_oidc' in sql:
-                return Result(list(self.tablas['identidad_oidc'].keys()))
-            if 'SELECT recepcion_id, estado, intentos' in sql and 'FROM procesamiento_pdf' in sql:
+            if 'SELECT issuer, subject FROM seguridad.identidad_oidc WHERE usuario_id' in sql:
+                for row in self.tablas['identidad_oidc'].values():
+                    if row['usuario_id'] == params['id']:
+                        return Result([{'issuer': row['issuer'], 'subject': row['subject']}])
+                return Result()
+            if 'SELECT usuario_id FROM seguridad.identidad_oidc WHERE issuer' in sql:
+                row = self.tablas['identidad_oidc'].get((params['issuer'], params['subject']))
+                return Result([row['usuario_id']]) if row else Result()
+            if 'INSERT INTO seguridad.identidad_oidc' in sql:
+                clave = (params['issuer'], params['subject'])
+                if clave in self.tablas['identidad_oidc'] or any(
+                    r['usuario_id'] == params['usuario_id'] for r in self.tablas['identidad_oidc'].values()
+                ):
+                    from sqlalchemy.exc import IntegrityError
+                    raise IntegrityError(sql, params, Exception('duplicado'))
+                self.tablas['identidad_oidc'][clave] = dict(params)
+                return Result()
+            if 'INSERT INTO seguridad.auditoria_ti' in sql:
+                import json as _json
+                from datetime import datetime, timezone
+                aid = len(self.tablas['auditoria_ti']) + 1
+                self.tablas['auditoria_ti'][aid] = {
+                    'id': aid,
+                    'actor_id': params['actor_id'],
+                    'accion': params['accion'],
+                    'objetivo_tipo': params['objetivo_tipo'],
+                    'objetivo_id': params['objetivo_id'],
+                    'eps_id': params['eps_id'],
+                    'alta_id': params['alta_id'],
+                    'motivo': params['motivo'],
+                    'estado_anterior': _json.loads(params['estado_anterior']) if params['estado_anterior'] else None,
+                    'estado_nuevo': _json.loads(params['estado_nuevo']) if params['estado_nuevo'] else None,
+                    'resultado': params['resultado'],
+                    'registrado': datetime.now(timezone.utc),
+                }
+                return Result()
+            if 'SELECT count(*)::int FROM seguridad.auditoria_ti' in sql:
+                return Result([len(self.tablas['auditoria_ti'])])
+            if 'FROM seguridad.auditoria_ti a' in sql:
+                rows = sorted(self.tablas['auditoria_ti'].values(), key=lambda r: (r['registrado'], r['id']), reverse=True)
+                slice_a = rows[params['offset']:params['offset'] + params['limit']]
+                salida = []
+                for r in slice_a:
+                    u = self.tablas['usuario'].get(r['actor_id'])
+                    salida.append({**r, 'actor_nombre': u.nombre_visible if u else r['actor_id']})
+                return Result(salida)
+            if 'SELECT recepcion_id, estado, intentos, intentos_totales' in sql and 'FROM procesamiento_pdf' in sql:
                 orden = {'fallido': 0, 'procesando': 1, 'pendiente': 2}
                 filas = sorted(self.tablas['procesamiento_pdf'].values(), key=lambda f: orden.get(f['estado'], 3))
+                slice_f = filas[params['offset']:params['offset'] + params['limit']]
                 return Result([{
                     'recepcion_id': f['recepcion_id'], 'estado': f['estado'],
-                    'intentos': f.get('intentos', 0), 'bytes': f.get('bytes', 0),
+                    'intentos': f.get('intentos', 0),
+                    'intentos_totales': f.get('intentos_totales', f.get('intentos', 0)),
+                    'reencolados': f.get('reencolados', 0),
+                    'bytes': f.get('bytes', 0),
                     'creado': f.get('creado'), 'tomado': f.get('tomado'), 'error': f.get('error'),
-                } for f in filas[:50]])
-            if sql == 'SELECT estado FROM procesamiento_pdf WHERE recepcion_id=:id':
+                } for f in slice_f])
+            if 'SELECT estado, intentos, intentos_totales, reencolados FROM procesamiento_pdf' in sql:
                 fila = self.tablas['procesamiento_pdf'].get(params['id'])
-                return Result([fila['estado']]) if fila else Result()
-            if sql.startswith("UPDATE procesamiento_pdf SET estado='pendiente'"):
+                if not fila:
+                    return Result()
+                return Result([{
+                    'estado': fila['estado'],
+                    'intentos': fila.get('intentos', 0),
+                    'intentos_totales': fila.get('intentos_totales', fila.get('intentos', 0)),
+                    'reencolados': fila.get('reencolados', 0),
+                }])
+            if "SET estado='pendiente', intentos=0, reencolados=reencolados+1" in sql:
                 fila = self.tablas['procesamiento_pdf'].get(params['id'])
                 if fila and fila['estado'] == 'fallido':
                     fila['estado'] = 'pendiente'
+                    fila['intentos'] = 0
+                    fila['reencolados'] = fila.get('reencolados', 0) + 1
                     fila['error'] = None
                     fila['tomado'] = None
                 return Result()

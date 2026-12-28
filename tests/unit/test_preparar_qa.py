@@ -23,5 +23,8 @@ def test_instalacion_qa_incluye_revocacion_oidc(tmp_path):
     assert "motivo_descarte" in sql
     assert "administracion_ti" in sql
     assert "operacion_ti.consultar" in sql
+    assert "operacion_ti.mantener" in sql
+    assert "auditoria_ti" in sql
+    assert "intentos_totales" in sql
     for sentencia in sentencias:
         parse_sql(sentencia)

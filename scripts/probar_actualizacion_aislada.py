@@ -17,10 +17,10 @@ BASELINE = '0d6f7e6347698ea7da9e308526fffa2b1415d6e2'
 MIGRACIONES = ('20261216_integridad_expediente.sql', '20261220_permisos_expedientes.sql',
                '20261222_reglas_rgt.sql', '20261223_importes_ds06.sql',
                '20261224_duplicados_recepcion.sql', '20261227_permisos_crud_logicos.sql',
-               '20261227_administrador_ti.sql')
+               '20261227_administrador_ti.sql', '20261228_oti_alta_eps_y_auditoria.sql')
 IMPORTES_DS06 = {'depreciacion_amortizacion', 'impuesto_renta'}
 ROL_TI = ('administracion_ti',)
-PERMISOS_TI = ('operacion_ti.consultar', 'usuarios.gestionar')
+PERMISOS_TI = ('operacion_ti.consultar', 'operacion_ti.mantener', 'usuarios.gestionar')
 VISTA_TI = ('administracion_ti',)
 
 
@@ -303,6 +303,9 @@ class Auditoria:
         self.migrar(migrated, '20261227_administrador_ti.sql')
         exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
                'Reaplicar Administrador TI alteró el esquema o el contenido')
+        self.migrar(migrated, '20261228_oti_alta_eps_y_auditoria.sql')
+        exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
+               'Reaplicar alta EPS y auditoría TI alteró el esquema o el contenido')
         self.registrar({'caso': 'reaplicacion', 'integridad': '42710 sin cambios', 'permisos': 'idempotente'})
         ds06_invalido = self.crear(self.prefijo+'_ds06_invalido', baseline)
         with self.conectar(ds06_invalido) as db:

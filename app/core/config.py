@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     oidc_provider: Literal["discovery", "keycloak"] = "discovery"
     oidc_client_id: str = ""
     oidc_client_secret: str = ""
+    # Cliente técnico separado para preparar identidades EPS en Keycloak QA (sin reutilizar el cliente de ingreso).
+    keycloak_altas_client_id: str = ""
+    keycloak_altas_client_secret: str = ""
     # Keycloak en planes gratuitos puede tardar en despertar: se espera más que una API normal.
     oidc_timeout: float = 30.0
     oidc_connect_timeout: float = 10.0

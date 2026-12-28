@@ -86580,3 +86580,4 @@ COMMIT;
 \ir migraciones/20261224_duplicados_recepcion.sql
 \ir migraciones/20261227_permisos_crud_logicos.sql
 \ir migraciones/20261227_administrador_ti.sql
+\ir migraciones/20261228_oti_alta_eps_y_auditoria.sql

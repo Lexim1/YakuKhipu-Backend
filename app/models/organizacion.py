@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Text, ForeignKey, String
+from sqlalchemy import ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.db import Base
@@ -28,3 +28,5 @@ class Usuario(Base):
     activo: Mapped[bool] = mapped_column(default=True)
     rol_id: Mapped[str] = mapped_column(String(30))
     credenciales_version: Mapped[int] = mapped_column(default=1)
+    alta_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
+    correo: Mapped[str | None] = mapped_column(Text)
