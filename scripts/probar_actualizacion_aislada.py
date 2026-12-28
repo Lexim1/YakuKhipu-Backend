@@ -17,11 +17,12 @@ BASELINE = '0d6f7e6347698ea7da9e308526fffa2b1415d6e2'
 MIGRACIONES = ('20261216_integridad_expediente.sql', '20261220_permisos_expedientes.sql',
                '20261222_reglas_rgt.sql', '20261223_importes_ds06.sql',
                '20261224_duplicados_recepcion.sql', '20261227_permisos_crud_logicos.sql',
-               '20261227_administrador_ti.sql')
+               '20261227_administrador_ti.sql', '20261228_oti_alta_eps_y_auditoria.sql')
 IMPORTES_DS06 = {'depreciacion_amortizacion', 'impuesto_renta'}
 ROL_TI = ('administracion_ti',)
-PERMISOS_TI = ('operacion_ti.consultar', 'usuarios.gestionar')
+PERMISOS_TI = ('operacion_ti.consultar', 'operacion_ti.mantener', 'usuarios.gestionar')
 VISTA_TI = ('administracion_ti',)
+SECUENCIAS_NUEVAS = {('seguridad', 'auditoria_ti_id_seq')}
 
 
 def exigir(condicion, mensaje):
@@ -170,8 +171,11 @@ class Auditoria:
                     sql.SQL(',').join(expresiones), sql.Identifier(schema), sql.Identifier(table),
                     sql.SQL(clausula))
                 resultados[schema+'.'+table] = list(db.execute(statement,parametros).fetchone())
-            resultados['_secuencias'] = [list(r) for r in db.execute("""SELECT schemaname,sequencename,last_value
-                FROM pg_sequences WHERE schemaname IN ('public','seguridad') ORDER BY 1,2""")]
+            resultados['_secuencias'] = [
+                list(r) for r in db.execute("""SELECT schemaname,sequencename,last_value
+                    FROM pg_sequences WHERE schemaname IN ('public','seguridad') ORDER BY 1,2""")
+                if not (excluir_catalogo_nuevo and (r[0], r[1]) in SECUENCIAS_NUEVAS)
+            ]
         return resultados
 
     def esquema(self, base):
@@ -263,6 +267,8 @@ class Auditoria:
                    'El origen histórico ya contiene permisos TI; no pueden excluirse de la preservación')
             exigir(db.execute('SELECT count(*) FROM seguridad.vista WHERE id=ANY(%s)',(list(VISTA_TI),)).fetchone()[0]==0,
                    'El origen histórico ya contiene la vista TI; no puede excluirse de la preservación')
+            exigir(db.execute("SELECT to_regclass('seguridad.auditoria_ti')").fetchone()[0] is None,
+                   'El origen histórico ya contiene seguridad.auditoria_ti')
         migrated = self.crear(self.prefijo+'_valida', baseline)
         for migration in MIGRACIONES:
             self.migrar(migrated, migration)
@@ -277,6 +283,8 @@ class Auditoria:
                    'No se instalaron los permisos de Administrador TI')
             exigir(db.execute('SELECT count(*) FROM seguridad.vista WHERE id=ANY(%s)',(list(VISTA_TI),)).fetchone()[0]==len(VISTA_TI),
                    'No se instaló la vista Administrador TI')
+            exigir(db.execute("SELECT to_regclass('seguridad.auditoria_ti')").fetchone()[0] is not None,
+                   'No se instaló la tabla seguridad.auditoria_ti')
         self.registrar({'caso':'alta_catalogo_prevista','reglas_nuevas':len(POR_ID),'tabla':'public.regla_plazo'})
         self.registrar({'caso': 'preservacion_todas_tablas', 'tablas': len(original_cols), 'datos': valor_decimal})
         self.registrar({'caso': 'mapeo_ds06', 'columnas': sorted(IMPORTES_DS06),
@@ -303,6 +311,9 @@ class Auditoria:
         self.migrar(migrated, '20261227_administrador_ti.sql')
         exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
                'Reaplicar Administrador TI alteró el esquema o el contenido')
+        self.migrar(migrated, '20261228_oti_alta_eps_y_auditoria.sql')
+        exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
+               'Reaplicar alta EPS y auditoría TI alteró el esquema o el contenido')
         self.registrar({'caso': 'reaplicacion', 'integridad': '42710 sin cambios', 'permisos': 'idempotente'})
         ds06_invalido = self.crear(self.prefijo+'_ds06_invalido', baseline)
         with self.conectar(ds06_invalido) as db:
