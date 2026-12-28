@@ -22,6 +22,15 @@ No se necesita habilitar simultáneamente a todas las empresas del catálogo par
 
 ## Prueba de estas correcciones
 
+### Alta y primer ingreso mediante OTI en QA
+
+1. Jefatura comunica la orden por el canal institucional. OTI registra el alta desde **Administración TI → Cuentas del portal**. La cuenta queda vinculada y pendiente. Repetir la operación con los mismos datos debe conservar el vínculo y crear una sola identidad.
+2. En QA sin SMTP, la persona autorizada en Keycloak habilita esa identidad y establece la credencial inicial de prueba. Para una contraseña inicial, usar la opción temporal de Keycloak y un canal privado para su entrega. Los datos de acceso del caso deben ser ficticios.
+3. OTI activa la cuenta en el portal. El backend verifica que la identidad vinculada, el marcador del alta y la cuenta coinciden y que Keycloak la tiene habilitada. La comprobación no acredita la entrega de la credencial ni el primer ingreso.
+4. Entrar en el portal con la cuenta de prueba. Confirmar el primer ingreso y que sus expedientes y documentos se limitan a su EPS. Probar la misma comprobación con una segunda EPS aislada.
+
+### Recepción de documentos
+
 En QA, usar la EPS de prueba y las cuentas ya existentes. Desde Recepción de documentos, abrir Cargar PDF recibido: la fecha propuesta debe ser hoy en Perú y admitir una fecha anterior. Después de procesar el PDF, seleccionar Incorporar documento y Registrar expediente nuevo: la fecha de ingreso también debe ser editable. Comprobar que el valor elegido se mantiene al cambiar otros campos y queda guardado, sin modificar documentos anteriores. La fecha sugerida debe contrastarse con el documento o cargo antes de confirmar.
 
 Para verificar la advertencia de cuentas, utilizar datos ficticios en una prueba aislada o una EPS autorizada sin usuarios activos. No se deben desactivar usuarios reales para forzar el aviso.

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
 from httpx import Timeout, TransportError
@@ -19,6 +20,7 @@ from ..core.config import settings
 from ..core.errores import Conflicto, ServicioNoDisponible
 
 ATRIBUTO_ALTA = "yakukhipu_alta_eps_id"
+ISSUER_QA = "https://yakukhipu-qa-acceso.onrender.com/realms/yakukhipu-qa"
 
 
 @dataclass(frozen=True)
@@ -37,11 +39,14 @@ class IdentidadEpsPreparada:
 
 
 def configurado() -> bool:
+    cliente = settings.keycloak_altas_client_id.strip()
     return bool(
         settings.app_env == "qa"
         and settings.oidc_provider == "keycloak"
-        and settings.oidc_issuer.startswith("https://")
-        and settings.keycloak_altas_client_id
+        and settings.oidc_issuer == ISSUER_QA
+        and settings.oidc_client_id.strip()
+        and cliente
+        and cliente != settings.oidc_client_id.strip()
         and settings.keycloak_altas_client_secret
     )
 
@@ -67,7 +72,7 @@ def _token_servicio(http: httpx.Client, issuer: str) -> str:
         f"{issuer}/protocol/openid-connect/token",
         data={
             "grant_type": "client_credentials",
-            "client_id": settings.keycloak_altas_client_id,
+            "client_id": settings.keycloak_altas_client_id.strip(),
             "client_secret": settings.keycloak_altas_client_secret,
         },
     )
@@ -82,7 +87,7 @@ def _token_servicio(http: httpx.Client, issuer: str) -> str:
 def _buscar_por_username(http: httpx.Client, base_admin: str, headers: dict, nombre_usuario: str) -> list[dict]:
     resp = http.get(
         f"{base_admin}/users",
-        params={"username": nombre_usuario, "exact": "true"},
+        params={"username": nombre_usuario, "exact": "true", "briefRepresentation": "false", "max": 2},
         headers=headers,
     )
     if resp.status_code != 200:
@@ -91,18 +96,19 @@ def _buscar_por_username(http: httpx.Client, base_admin: str, headers: dict, nom
     return [u for u in filas if isinstance(u, dict) and u.get("username") == nombre_usuario]
 
 
+def _misma_alta(usuario_kc: dict, *, alta_id: str, nombre_usuario: str, correo: str) -> bool:
+    email = usuario_kc.get("email")
+    attrs = usuario_kc.get("attributes")
+    if (usuario_kc.get("username") != nombre_usuario or not isinstance(email, str)
+            or email.casefold() != correo.casefold() or not isinstance(attrs, dict)):
+        return False
+    return attrs.get(ATRIBUTO_ALTA) == [alta_id]
+
+
 def _coincide_solicitud(usuario_kc: dict, solicitud: AltaIdentidadEps) -> bool:
-    if usuario_kc.get("enabled") is not False:
-        return False
-    if (usuario_kc.get("username") or "") != solicitud.nombre_usuario:
-        return False
-    if (usuario_kc.get("email") or "").casefold() != solicitud.correo.casefold():
-        return False
-    attrs = usuario_kc.get("attributes") or {}
-    marcas = attrs.get(ATRIBUTO_ALTA)
-    if isinstance(marcas, list):
-        return marcas == [solicitud.alta_id]
-    return marcas == solicitud.alta_id
+    return usuario_kc.get("enabled") is False and _misma_alta(
+        usuario_kc, alta_id=solicitud.alta_id, nombre_usuario=solicitud.nombre_usuario, correo=solicitud.correo,
+    )
 
 
 def preparar_identidad_eps(solicitud: AltaIdentidadEps) -> IdentidadEpsPreparada:
@@ -110,7 +116,7 @@ def preparar_identidad_eps(solicitud: AltaIdentidadEps) -> IdentidadEpsPreparada
     issuer, base_admin = _base_admin_realm()
     timeout = Timeout(settings.oidc_timeout, connect=settings.oidc_connect_timeout)
     try:
-        with httpx.Client(timeout=timeout) as http:
+        with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as http:
             token = _token_servicio(http, issuer)
             headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
@@ -157,3 +163,35 @@ def preparar_identidad_eps(solicitud: AltaIdentidadEps) -> IdentidadEpsPreparada
         raise
     except (httpx.HTTPError, TransportError, ValueError, KeyError, TypeError):
         raise ServicioNoDisponible("No se pudo completar la comunicación con Keycloak.") from None
+
+
+def comprobar_identidad_habilitada(
+    *, issuer: str, subject: str, alta_id: str, nombre_usuario: str, correo: str,
+) -> None:
+    """Comprueba la identidad de un alta EPS antes de activar la cuenta del portal."""
+    issuer_qa, base_admin = _base_admin_realm()
+    if issuer != issuer_qa:
+        raise Conflicto("El vínculo OIDC de esta cuenta no corresponde a Keycloak QA.")
+    try:
+        id_keycloak = str(UUID(subject))
+    except (ValueError, AttributeError, TypeError):
+        raise Conflicto("El vínculo de esta cuenta no identifica un usuario de Keycloak QA.") from None
+
+    timeout = Timeout(settings.oidc_timeout, connect=settings.oidc_connect_timeout)
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as http:
+            token = _token_servicio(http, issuer_qa)
+            resp = http.get(f"{base_admin}/users/{id_keycloak}", headers={"Authorization": f"Bearer {token}"})
+            if resp.status_code == 404:
+                raise Conflicto("La identidad vinculada ya no existe en Keycloak QA.")
+            if resp.status_code != 200:
+                raise ServicioNoDisponible("No se pudo comprobar la identidad antes de activar la cuenta.")
+            identidad = resp.json()
+    except (httpx.HTTPError, ValueError, TypeError):
+        raise ServicioNoDisponible("No se pudo comprobar la identidad antes de activar la cuenta.") from None
+
+    if (not isinstance(identidad, dict) or identidad.get("id") != id_keycloak
+            or not _misma_alta(identidad, alta_id=alta_id, nombre_usuario=nombre_usuario, correo=correo)):
+        raise Conflicto("La identidad vinculada no coincide con el alta EPS. Requiere revisión de OTI.")
+    if identidad.get("enabled") is not True:
+        raise Conflicto("Habilita primero la identidad en Keycloak y luego activa la cuenta en el portal.")

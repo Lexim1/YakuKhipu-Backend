@@ -191,9 +191,25 @@ def test_alta_eps_persistencia_previa_reintento_idempotente_y_duplicados(entorno
         **payload, "eps_id": "eps-b",
     }).status_code == 409
 
-    # 5) Ahora que tiene vínculo OIDC, OTI puede activarla
+    # 5) Una identidad vinculada pero todavía deshabilitada no activa el portal.
+    monkeypatch.setattr(altas_keycloak.settings, "app_env", "qa")
+    activacion = {"activo": True, "motivo": "Habilitación tras verificar vínculo en Keycloak"}
+
+    def identidad_deshabilitada(**_):
+        from app.core.errores import Conflicto
+        raise Conflicto("Identidad deshabilitada en Keycloak")
+
+    monkeypatch.setattr(altas_keycloak, "comprobar_identidad_habilitada", identidad_deshabilitada)
+    assert entorno.client.patch("/api/admin-ti/usuarios/eps.emapa.1", json=activacion).status_code == 409
+    assert entorno.db.get(Usuario, "eps.emapa.1").activo is False
+
+    def identidad_habilitada(**datos):
+        assert datos["subject"] == cuerpo["subject"]
+        assert datos["alta_id"] == str(alta_id_inicial)
+
+    monkeypatch.setattr(altas_keycloak, "comprobar_identidad_habilitada", identidad_habilitada)
     act = entorno.client.patch("/api/admin-ti/usuarios/eps.emapa.1", json={
-        "activo": True, "motivo": "Habilitación tras verificar vínculo en Keycloak",
+        **activacion,
     })
     assert act.status_code == 200 and act.json()["activo"] is True
 
