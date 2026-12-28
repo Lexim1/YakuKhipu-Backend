@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from .api import asistente, documentos, eps, publico, sesion, tramites, asignaciones, finanzas, seguimiento
+from .api import admin_ti, asistente, documentos, eps, publico, sesion, tramites, asignaciones, finanzas, seguimiento
 from .core import errores
 from .core.config import settings
 from .core.db import engine
@@ -25,7 +25,7 @@ app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin], all
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "Idempotency-Key"],
                    expose_headers=["X-Logout-URL"])
 errores.registrar(app)
-for r in (sesion.router, sesion.auth_router, tramites.router, asignaciones.router, eps.router, documentos.router, publico.router, asistente.router, finanzas.router, seguimiento.router):
+for r in (sesion.router, sesion.auth_router, tramites.router, asignaciones.router, eps.router, documentos.router, publico.router, asistente.router, finanzas.router, seguimiento.router, admin_ti.router):
     app.include_router(r)
 
 registrar_version_qa(app, settings.app_env)

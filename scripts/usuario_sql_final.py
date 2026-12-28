@@ -7,7 +7,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--id',required=True)
     parser.add_argument('--nombre',required=True)
-    parser.add_argument('--rol',required=True,choices=['analista_srt','coordinacion_dre','jefatura_dre','eps'])
+    parser.add_argument('--rol',required=True,choices=['analista_srt','coordinacion_dre','jefatura_dre','administracion_ti','eps'])
     parser.add_argument('--eps-id')
     parser.add_argument('--oidc-issuer',required=True)
     parser.add_argument('--oidc-subject',required=True)

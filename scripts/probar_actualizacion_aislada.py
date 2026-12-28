@@ -16,8 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = '0d6f7e6347698ea7da9e308526fffa2b1415d6e2'
 MIGRACIONES = ('20261216_integridad_expediente.sql', '20261220_permisos_expedientes.sql',
                '20261222_reglas_rgt.sql', '20261223_importes_ds06.sql',
-               '20261224_duplicados_recepcion.sql', '20261227_permisos_crud_logicos.sql')
+               '20261224_duplicados_recepcion.sql', '20261227_permisos_crud_logicos.sql',
+               '20261227_administrador_ti.sql')
 IMPORTES_DS06 = {'depreciacion_amortizacion', 'impuesto_renta'}
+ROL_TI = ('administracion_ti',)
+PERMISOS_TI = ('operacion_ti.consultar', 'usuarios.gestionar')
+VISTA_TI = ('administracion_ti',)
 
 
 def exigir(condicion, mensaje):
@@ -151,13 +155,20 @@ class Auditoria:
                     expresiones = [sql.SQL('{}::numeric AS {}').format(col, col)
                                    if name in IMPORTES_DS06 else col
                                    for name, col in zip(cols, expresiones)]
+                from app.modules.reglas_rgt import POR_ID
+                filtros_nuevos = {
+                    ('public', 'regla_plazo'): ('WHERE id <> ALL(%s)', (list(POR_ID),)),
+                    ('seguridad', 'rol'): ('WHERE id <> ALL(%s)', (list(ROL_TI),)),
+                    ('seguridad', 'permiso'): ('WHERE id <> ALL(%s)', (list(PERMISOS_TI),)),
+                    ('seguridad', 'rol_permiso'): ('WHERE rol_id <> ALL(%s)', (list(ROL_TI),)),
+                    ('seguridad', 'vista'): ('WHERE id <> ALL(%s)', (list(VISTA_TI),)),
+                }
+                clausula, parametros = filtros_nuevos.get((schema, table), ('', None)) if excluir_catalogo_nuevo else ('', None)
                 statement = sql.SQL("""SELECT count(*),encode(sha256(convert_to(coalesce(
                     string_agg(to_jsonb(t)::text, '' ORDER BY to_jsonb(t)::text),''),'UTF8')),'hex')
                     FROM (SELECT {} FROM {}.{} {}) t""").format(
                     sql.SQL(',').join(expresiones), sql.Identifier(schema), sql.Identifier(table),
-                    sql.SQL('WHERE id <> ALL(%s)') if excluir_catalogo_nuevo and (schema,table)==('public','regla_plazo') else sql.SQL(''))
-                from app.modules.reglas_rgt import POR_ID
-                parametros=(list(POR_ID),) if excluir_catalogo_nuevo and (schema,table)==('public','regla_plazo') else None
+                    sql.SQL(clausula))
                 resultados[schema+'.'+table] = list(db.execute(statement,parametros).fetchone())
             resultados['_secuencias'] = [list(r) for r in db.execute("""SELECT schemaname,sequencename,last_value
                 FROM pg_sequences WHERE schemaname IN ('public','seguridad') ORDER BY 1,2""")]
@@ -246,6 +257,12 @@ class Auditoria:
         with self.conectar(baseline) as db:
             exigir(db.execute('SELECT count(*) FROM regla_plazo WHERE id=ANY(%s)',(list(POR_ID),)).fetchone()[0]==0,
                    'El origen histórico ya contiene IDs del catálogo; no pueden excluirse de la preservación')
+            exigir(db.execute('SELECT count(*) FROM seguridad.rol WHERE id=ANY(%s)',(list(ROL_TI),)).fetchone()[0]==0,
+                   'El origen histórico ya contiene el rol TI; no puede excluirse de la preservación')
+            exigir(db.execute('SELECT count(*) FROM seguridad.permiso WHERE id=ANY(%s)',(list(PERMISOS_TI),)).fetchone()[0]==0,
+                   'El origen histórico ya contiene permisos TI; no pueden excluirse de la preservación')
+            exigir(db.execute('SELECT count(*) FROM seguridad.vista WHERE id=ANY(%s)',(list(VISTA_TI),)).fetchone()[0]==0,
+                   'El origen histórico ya contiene la vista TI; no puede excluirse de la preservación')
         migrated = self.crear(self.prefijo+'_valida', baseline)
         for migration in MIGRACIONES:
             self.migrar(migrated, migration)
@@ -254,6 +271,12 @@ class Auditoria:
         with self.conectar(migrated) as db:
             exigir(db.execute('SELECT count(*) FROM regla_plazo WHERE id=ANY(%s)',(list(POR_ID),)).fetchone()[0]==len(POR_ID),
                    'No se instaló el catálogo normativo previsto')
+            exigir(db.execute('SELECT count(*) FROM seguridad.rol WHERE id=ANY(%s)',(list(ROL_TI),)).fetchone()[0]==len(ROL_TI),
+                   'No se instaló el rol Administrador TI')
+            exigir(db.execute('SELECT count(*) FROM seguridad.rol_permiso WHERE rol_id=ANY(%s)',(list(ROL_TI),)).fetchone()[0]==len(PERMISOS_TI),
+                   'No se instalaron los permisos de Administrador TI')
+            exigir(db.execute('SELECT count(*) FROM seguridad.vista WHERE id=ANY(%s)',(list(VISTA_TI),)).fetchone()[0]==len(VISTA_TI),
+                   'No se instaló la vista Administrador TI')
         self.registrar({'caso':'alta_catalogo_prevista','reglas_nuevas':len(POR_ID),'tabla':'public.regla_plazo'})
         self.registrar({'caso': 'preservacion_todas_tablas', 'tablas': len(original_cols), 'datos': valor_decimal})
         self.registrar({'caso': 'mapeo_ds06', 'columnas': sorted(IMPORTES_DS06),
@@ -277,6 +300,9 @@ class Auditoria:
         self.migrar(migrated, '20261227_permisos_crud_logicos.sql')
         exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
                'Reaplicar permisos CRUD lógicos alteró el esquema o el contenido')
+        self.migrar(migrated, '20261227_administrador_ti.sql')
+        exigir(self.esquema(migrated) == schema and self.datos(migrated, self.columnas(migrated)) == values,
+               'Reaplicar Administrador TI alteró el esquema o el contenido')
         self.registrar({'caso': 'reaplicacion', 'integridad': '42710 sin cambios', 'permisos': 'idempotente'})
         ds06_invalido = self.crear(self.prefijo+'_ds06_invalido', baseline)
         with self.conectar(ds06_invalido) as db:
