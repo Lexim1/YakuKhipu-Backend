@@ -96,7 +96,8 @@ def test_ciudadano_retirado_no_crea_cookie_ni_conversacion(entorno):
 
 def test_agente_eps_ajena_y_caso_no_publicado_no_llaman_modelo(entorno):
     entrar(entorno,'empresa-b')
-    assert entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Cuál es el estado?'}).status_code==404
+    assert entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Cuál es el estado?'}).status_code==403
+    assert entorno.client.get('/api/eps/tramites/caso-a/agente').status_code==404
     assert entorno.client.post('/api/publico/asistente/chat',json={'caso_id':'inexistente','pregunta':'¿Cuál es el estado?'}).status_code==403
     assert not entorno.calls
 

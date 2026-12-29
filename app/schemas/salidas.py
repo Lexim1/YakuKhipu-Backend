@@ -84,6 +84,33 @@ class ResumenEps(BaseModel):
     respuesta: dict[str,Any] | None
 
 
+class CitaAgenteEps(BaseModel):
+    documento_id: str
+    titulo: str
+    pagina_pdf: int | None = None
+    extracto: str | None = None
+    enlace: str | None = None
+
+
+class TarjetaAgenteEps(BaseModel):
+    id: str
+    origen: Literal['ia_documento', 'orientacion_expediente']
+    estado: Literal['lista', 'en_cola', 'procesando', 'sin_evidencia']
+    titulo: str
+    resumen: str
+    accion_sugerida: str | None = None
+    documento_id: str | None = None
+    fuentes: list[CitaAgenteEps] = Field(default_factory=list)
+    advertencias: list[str] = Field(default_factory=list)
+
+
+class AgenteEpsRespuesta(BaseModel):
+    tramite_id: str
+    ia_activa: bool
+    nota: str
+    tarjetas: list[TarjetaAgenteEps] = Field(default_factory=list)
+
+
 class DocumentoPublico(BaseModel):
     id: str
     titulo: str

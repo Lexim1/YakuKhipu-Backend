@@ -13,8 +13,8 @@ De acuerdo con `PDT-YK-005` v0.3 (secciones 02, 05 y 13), el **Agente YakuKhipu*
 
 | Capa | Qué incluye | Estado por defecto en código (`qa` / `master`) | Dependencia de modelo IA |
 | :--- | :--- | :--- | :--- |
-| **Capa 1 · Apoyo operativo y búsqueda determinista** | Recomendación explicable de carga y asignación de analistas; búsqueda documental por página; seguimiento de pendientes, alertas y plazos del portal. | **Activa siempre** | **Ninguna** (reglas en PostgreSQL y backend). |
-| **Capa 2 · Consulta documental con IA y propuestas automáticas** | Chat asistido sobre un expediente con citas verificadas (`POST /api/agente/chat`) y análisis automático por documento incorporado en el worker (`propuesta_agente`). | **Desactivada por defecto** (`LLM_ENABLED=false`, `CHAT_ENABLED=false`) | **Sí** (proveedor compatible OpenAI: OpenRouter / OmniRoute), habilitable por entorno vía variables sin modificar código. |
+| **Capa 1 · Apoyo operativo y búsqueda determinista** | Recomendación explicable de carga y asignación de analistas; búsqueda documental por página; seguimiento de pendientes, alertas y plazos; y tarjeta operativa embebida del Agente EPS con citas verificables (`GET /api/eps/tramites/{id}/agente`). | **Activa siempre** | **Ninguna** (reglas en PostgreSQL y backend). |
+| **Capa 2 · Consulta documental con IA y propuestas automáticas** | Chat asistido sobre un expediente con citas verificadas **solo para SUNASS** (`POST /api/agente/chat`), propuestas automáticas por documento en el worker (`propuesta_agente`) y su exposición filtrada como tarjetas embebidas en EPS (`GET /api/eps/tramites/{id}/agente`) únicamente para documentos compartidos/públicos. | **Desactivada por defecto** (`LLM_ENABLED=false`, `CHAT_ENABLED=false`) | **Sí** (proveedor compatible OpenAI: OpenRouter / OmniRoute), habilitable por entorno vía variables sin modificar código. |
 
 **Principio operativo:** el portal de trazabilidad, el cómputo de plazos, la carga PDF/OCR, la recomendación de analistas y la búsqueda documental operan al 100 % incluso si `LLM_ENABLED=false`, `CHAT_ENABLED=false` o si el proveedor de IA no responde.
 
@@ -83,13 +83,17 @@ autorizar → buscar_cache → recuperar → (sin_fuentes | generar → comproba
 - Explicar los plazos tal como vienen calculados, incluido *«pendiente de validación»*.
 - Respuestas en español claro y breve (máximo 8 líneas), aclarando que cualquier paso sugerido requiere decisión humana.
 
-### 3.3 Propuestas automáticas por documento en el worker (`app/modules/propuestas.py`)
+### 3.3 Propuestas automáticas por documento en el worker (`app/modules/propuestas.py`) y Agente IA embebido EPS
 - Al incorporar un documento se encola un trabajo en `propuesta_agente`.
 - El worker ejecuta `propuestas.ciclo()` **solo cuando `LLM_ENABLED=true`**, tomando trabajos con `FOR UPDATE SKIP LOCKED`, máximo **3 intentos** y recuperación de bloqueos mayores a 5 minutos.
 - Consulta únicamente fragmentos del documento incorporado (`requiere_ocr = false`).
-- Exposición y revisión humana:
+- Exposición y revisión humana en **SUNASS**:
   - Consulta: `GET /api/tramites/{id}/propuestas` (solo SUNASS con `agente.consultar`).
   - Revisión: `POST /api/tramites/{id}/propuestas/{documento_id}/revision` (solo SUNASS con `evaluacion.validar`), exigiendo `decision` (`aceptada` o `rechazada`) y `motivo`. **La revisión nunca cambia el estado ni avanza el expediente.**
+- Exposición embebida en **EPS (cero chat conversacional)**:
+  - Consulta: `GET /api/eps/tramites/{id}/agente` (`app/modules/eps.py` + `propuestas.listar_para_eps`, renderizado en `AgenteEpsEmbebido.tsx` dentro de `DetalleTramite.tsx` y `Respuesta.tsx`).
+  - Combina las propuestas IA únicamente de documentos visibles para la EPS (`visibilidad IN ('partes', 'publica')`, no anulados/reemplazados, excluyendo propuestas `rechazadas`/`fallidas` y sin exponer `revisada_por` ni `revision_motivo`) más una tarjeta de orientación operativa del expediente con citas verificables (siempre disponible incluso con `LLM_ENABLED=false`).
+  - La EPS **nunca** tiene chat conversacional: el backend rechaza `POST /api/agente/chat` con **HTTP 403**, `/api/sesion` devuelve siempre `asistente_habilitado: false` para `eps`, y el layout EPS monta `conAgente={false}`.
 
 ---
 
@@ -103,7 +107,7 @@ Los permisos se cargan desde PostgreSQL (`seguridad.rol_permiso`) en cada petici
 | **`coordinacion_dre`** (SUNASS) | Consulta carga + confirma asignación | Sí (cartera SUNASS) | Solo consulta (sin `evaluacion.validar`) | Sí (con flags activos) |
 | **`analista_srt`** (SUNASS) | No | Sí (solo expedientes asignados) | Consulta + revisa en expedientes asignados | Sí (solo expedientes asignados, con flags activos) |
 | **`administracion_ti`** (SUNASS / OTI) | No | **No** (sin `agente.consultar`) | **No** | **No** |
-| **`eps`** (Empresa prestadora) | No | Sí (solo su EPS y docs compartidos/públicos; sin nombres de analistas) | **No** | **Bloqueado en UI** (`disponibilidad.ts` restringe a `perfil === 'sunass'`). *Ver nota de verificación en § 6.* |
+| **`eps`** (Empresa prestadora) | No | Sí (solo su EPS y docs compartidos/públicos; sin nombres de analistas) | **Agente IA embebido** (`GET /api/eps/tramites/{id}/agente`): tarjetas de análisis y orientación solo sobre documentos compartidos/públicos, sin notas internas ni revisión SUNASS | **Bloqueado en API y UI** (`POST /api/agente/chat` → HTTP 403; `asistente_habilitado=false`; `conAgente={false}`). |
 | **Ciudadanía (`publico`)** | No | No (usa consulta pública de casos publicados) | **No** | **Bloqueado explícitamente** (`POST /api/publico/asistente/chat` → `AccesoDenegado`). |
 
 ### Qué NUNCA puede hacer el agente
@@ -151,8 +155,8 @@ Configuración vigente en `app/core/config.py`:
 
 Antes de habilitar la Capa 2 (`CHAT_ENABLED=true`, `LLM_ENABLED=true`) en producción (`20/01/2027`), completar y registrar en `E04` / `E09` (véase además `docs/plan_ia_validacion.md` y `docs/agente_fuentes_y_carga.md`):
 
-1. **Alineación estricta de perfil en API antes de encender `CHAT_ENABLED=true`:**
-   - En el código `qa` actual (`623eec1`), el frontend (`YakuKhipu/src/agente/disponibilidad.ts`) restringe el panel de chat exclusivamente a `perfil === 'sunass'`, mientras que `app/api/sesion.py` y `app/modules/asistente.py` aún contemplan `perfil in ("sunass", "eps")`. En `T08` (`YK-A08`), confirmar con SUNASS/DRE si el chat se restringe también en backend a `perfil == "sunass"` (coincidiendo con `PDT-YK-005` v0.3 pág. 7 y `plan_ia_validacion.md`).
+1. **Bloqueo efectivo de chat para EPS y cobertura del Agente IA embebido:**
+   - **Ya implementado en código:** `POST /api/agente/chat` rechaza EPS con HTTP 403, `GET /api/sesion` mantiene `asistente_habilitado=false` para EPS y la vista EPS usa tarjetas embebidas (`GET /api/eps/tramites/{id}/agente`, `AgenteEpsEmbebido.tsx`) sin chat conversacional. En `T08` (`YK-A08`), validar en QA con dos EPS aisladas que ninguna propuesta interna o rechazada se filtre hacia la vista EPS.
 2. **Banco de pruebas revisado (30–50 consultas representativas):**
    - Cubrir CPI, UFI y RP, paráfrasis, números de oficio, distinción solicitado/autorizado/ejecutado, información ausente (abstención esperada) y casos negativos de acceso (otra EPS, analista no asignado, documento interno).
 3. **Métricas obligatorias a registrar en QA (`PDT-YK-005` v0.3, pág. 11):**

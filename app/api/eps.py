@@ -10,7 +10,7 @@ from ..auth.sesion import actor_eps
 from ..repositories import tramites as repo
 from ..schemas.comun import Actor
 from ..schemas.tramite import NuevaRespuestaEps
-from ..schemas.salidas import FichaEps, ResumenEps
+from ..schemas.salidas import AgenteEpsRespuesta, FichaEps, ResumenEps
 from ..schemas.comun import ListaPaginada
 from ..modules import eps as servicio
 
@@ -26,6 +26,12 @@ def listar(actor: Actor = Depends(actor_eps), db: Session = Depends(get_db)) -> 
 @router.get("/tramites/{tramite_id}", response_model=FichaEps, summary="Ficha comprensible y siguiente acción")
 def detalle(tramite_id: str, actor: Actor = Depends(actor_eps), db: Session = Depends(get_db)) -> dict:
     return servicio.ficha(db, repo.obtener_tramite(db, actor, tramite_id), settings.hoy())
+
+
+@router.get("/tramites/{tramite_id}/agente", response_model=AgenteEpsRespuesta,
+            summary="Agente IA embebido para EPS: tarjetas de análisis y sugerencias con citas")
+def agente(tramite_id: str, actor: Actor = Depends(actor_eps), db: Session = Depends(get_db)) -> dict:
+    return servicio.agente_embebido(db, actor, tramite_id, settings.hoy())
 
 
 @router.post("/tramites/{tramite_id}/respuestas", response_model=FichaEps, summary="Informar la presentación y guardar el cargo")

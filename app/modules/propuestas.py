@@ -27,6 +27,65 @@ def listar(db, actor, tramite_id):
     return [dict(fila) for fila in filas]
 
 
+def listar_para_eps(db, actor, tramite_id):
+    """Propuestas del agente acotadas estrictamente a documentos visibles para la EPS.
+
+    Nunca expone documentos internos, propuestas rechazadas/fallidas ni notas internas de revisión SUNASS.
+    """
+    from . import documentos as servicio_documentos
+
+    exigir(actor, "agente.consultar")
+    docs_visibles = {d.id: d for d in repo.documentos_visibles(db, actor, tramite_id)}
+    if not docs_visibles:
+        return []
+    filas = db.execute(text("""SELECT documento_id, estado, propuesta, fuentes, advertencias
+        FROM propuesta_agente
+        WHERE tramite_id=:id AND documento_id = ANY(:doc_ids)
+          AND estado IN ('pendiente', 'procesando', 'lista', 'aceptada')
+        ORDER BY creada DESC"""), {"id": tramite_id, "doc_ids": list(docs_visibles)}).mappings()
+    salida = []
+    for fila in filas:
+        doc = docs_visibles.get(fila["documento_id"])
+        if doc is None:
+            continue
+        fuentes_crudas = fila["fuentes"] or []
+        citas = []
+        for f in fuentes_crudas:
+            if not isinstance(f, dict):
+                continue
+            did = f.get("documento_id")
+            if did not in docs_visibles:
+                continue
+            pag = f.get("pagina_pdf")
+            citas.append({
+                "documento_id": did,
+                "titulo": f.get("titulo") or docs_visibles[did].titulo,
+                "pagina_pdf": pag,
+                "extracto": f.get("extracto"),
+                "enlace": servicio_documentos.enlace(did, pag, False),
+            })
+        if not citas:
+            citas.append({
+                "documento_id": doc.id,
+                "titulo": doc.titulo,
+                "pagina_pdf": 1,
+                "extracto": None,
+                "enlace": servicio_documentos.enlace(doc.id, 1, False),
+            })
+        estado_publico = "lista" if fila["estado"] in ("lista", "aceptada") else (
+            "procesando" if fila["estado"] == "procesando" else "en_cola"
+        )
+        salida.append({
+            "documento_id": doc.id,
+            "documento_titulo": doc.titulo,
+            "estado": estado_publico,
+            "propuesta": fila["propuesta"] if estado_publico == "lista" else None,
+            "fuentes": citas,
+            "advertencias": [a for a in (fila["advertencias"] or []) if isinstance(a, str)],
+        })
+    return salida
+
+
 def revisar(db, actor, tramite_id, documento_id, decision, motivo):
     exigir(actor, "evaluacion.validar")
     repo.obtener_tramite(db, actor, tramite_id)

@@ -156,17 +156,20 @@ def test_recorrido_sunass_eps_resolucion_publicacion_ciudadania(entorno):
     assert e.client.get('/api/publico/documentos/caso-a-publico/contenido').status_code==200
 
 
-@pytest.mark.parametrize('uid',['operador','empresa-a'])
-def test_agente_institucional_fuentes_filtradas_y_memoria(entorno,uid):
-    entrar(entorno,uid)
+def test_agente_institucional_fuentes_filtradas_y_memoria(entorno):
+    entrar(entorno, 'operador')
     r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Qué dice el documento de los medidores?'})
     assert r.status_code==200,r.text
     assert r.json()['estado']=='ok' and r.json()['fuentes']
-    if uid=='empresa-a': assert 'Nota interna reservada' not in json.dumps(entorno.calls)
     conv=r.json()['conversacion_id']
     r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Y la instalación?','conversacion_id':conv})
     assert r.status_code==200,r.text
     assert any(m['role']=='assistant' for m in entorno.calls[-1])
+
+    # La EPS no usa chat conversacional: recibe 403 aunque chat_enabled esté activo.
+    entrar(entorno, 'empresa-a')
+    eps_chat = entorno.client.post('/api/agente/chat', json={'tramite_id':'caso-a','pregunta':'¿Qué dice el documento de los medidores?'})
+    assert eps_chat.status_code == 403
 
 
 def test_agente_ciudadano_sin_sesion_y_aislamiento_visitantes(entorno):
@@ -287,6 +290,14 @@ def test_conversacion_institucional_no_se_comparte_entre_perfiles(entorno):
     entrar(entorno)
     r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Qué dice el documento sobre medidores?'})
     assert r.status_code==200,r.text
+    conv_id=r.json()['conversacion_id']
+    # EPS no tiene acceso al chat conversacional (403)
     entrar(entorno,'empresa-a')
-    r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Y el plazo?','conversacion_id':r.json()['conversacion_id']})
-    assert r.status_code==404,r.text
+    r=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Y el plazo?','conversacion_id':conv_id})
+    assert r.status_code==403,r.text
+    # Otro usuario SUNASS tampoco puede continuar una conversación ajena (404)
+    entorno.db.add(Usuario(id='operador-2',nombre_visible='operador-2',perfil='sunass',eps_id=None,activo=True,
+                           rol_id='jefatura_dre',credenciales_version=1))
+    entrar(entorno,'operador-2')
+    r2=entorno.client.post('/api/agente/chat',json={'tramite_id':'caso-a','pregunta':'¿Y el plazo?','conversacion_id':conv_id})
+    assert r2.status_code==404,r2.text
