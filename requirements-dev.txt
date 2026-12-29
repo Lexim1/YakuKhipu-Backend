@@ -1,0 +1,8 @@
+# Dependencias de desarrollo, pruebas automatizadas y scripts de fuentes/QA.
+-r requirements.txt
+httpcore2==2.16.2
+httpx2==2.16.2
+openpyxl==3.1.5
+pglast==8.9
+pypdf==7.2.0
+pytest==9.2.0

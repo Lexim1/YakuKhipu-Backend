@@ -9,7 +9,7 @@ FastAPI, SQLAlchemy y PostgreSQL 15+. La aplicación solo ejecuta consultas y DM
 
 ## Instalación
 
-Crear un entorno Python e instalar `requirements.txt`. Copiar `.env.example` a `.env`, establecer una SECRET_KEY aleatoria de al menos 32 caracteres, DATABASE_URL a yakukhipu_final y DOCUMENTOS_DIR a la carpeta de ZIP. COOKIE_SECURE=true en HTTPS; false solo en desarrollo HTTP.
+Crear un entorno Python e instalar `requirements.txt` (solo ejecución) o `requirements-dev.txt` (pruebas y scripts de fuentes/QA). Copiar `.env.example` a `.env`, establecer una SECRET_KEY aleatoria de al menos 32 caracteres, DATABASE_URL a yakukhipu_final y DOCUMENTOS_DIR a la carpeta de ZIP. COOKIE_SECURE=true en HTTPS; false solo en desarrollo HTTP.
 
 Con psql, conectado inicialmente a postgres y fuera de una transacción:
 

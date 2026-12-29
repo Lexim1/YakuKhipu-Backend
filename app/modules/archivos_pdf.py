@@ -1,7 +1,9 @@
 """Acceso privado y cola documental persistente."""
+from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
 from functools import lru_cache
+from time import monotonic
 from uuid import uuid4
 
 import boto3
@@ -125,3 +127,112 @@ def descargar(clave):
     return StreamingResponse(bloques(), media_type="application/pdf",
                              headers={"Content-Disposition": 'attachment; filename="documento.pdf"',
                                       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+def verificar_disponibilidad() -> dict:
+    """Comprueba conectividad efectiva al bucket privado (head_bucket), sin exponer secretos."""
+    configurado = all((settings.pdf_endpoint.startswith("https://"), settings.pdf_bucket,
+                       settings.pdf_access_key, settings.pdf_secret_key))
+    if not configurado:
+        return {"configurado": False, "disponible": False, "latencia_ms": None,
+                "detalle": "Bucket privado de PDF no configurado."}
+    inicio = monotonic()
+    try:
+        cliente().head_bucket(Bucket=settings.pdf_bucket)
+        ms = int((monotonic() - inicio) * 1000)
+        return {"configurado": True, "disponible": True, "latencia_ms": ms,
+                "detalle": "Bucket privado accesible."}
+    except (BotoCoreError, ClientError, ServicioNoDisponible, OSError):
+        ms = int((monotonic() - inicio) * 1000)
+        return {"configurado": True, "disponible": False, "latencia_ms": ms,
+                "detalle": "Bucket privado no accesible o credenciales rechazadas."}
+
+
+def conciliar_huerfanos(
+    db,
+    *,
+    edad_minima_minutos: int = 30,
+    eliminar: bool = False,
+    limite: int = 500,
+) -> dict:
+    """Detecta (y opcionalmente elimina) objetos PDF bajo originales/ sin registro en procesamiento_pdf."""
+    if edad_minima_minutos < 0:
+        raise DatosInvalidos("La edad mínima debe ser mayor o igual a 0 minutos.")
+    if not 1 <= limite <= 5000:
+        raise DatosInvalidos("El límite de objetos a revisar debe estar entre 1 y 5000.")
+
+    corte = datetime.now(timezone.utc) - timedelta(minutes=edad_minima_minutos)
+    s3 = cliente()
+    candidatos = []
+    revisados = 0
+    recientes_omitidos = 0
+    token = None
+
+    while revisados < limite:
+        params = {
+            "Bucket": settings.pdf_bucket,
+            "Prefix": "originales/",
+            "MaxKeys": min(1000, limite - revisados),
+        }
+        if token:
+            params["ContinuationToken"] = token
+        try:
+            resp = s3.list_objects_v2(**params)
+        except (BotoCoreError, ClientError):
+            raise ServicioNoDisponible("No se pudo listar el almacenamiento privado de PDF.") from None
+
+        for obj in resp.get("Contents") or []:
+            clave = obj.get("Key")
+            if not clave or not clave.startswith("originales/"):
+                continue
+            revisados += 1
+            mod = obj.get("LastModified")
+            if isinstance(mod, datetime):
+                mod_utc = mod.astimezone(timezone.utc) if mod.tzinfo else mod.replace(tzinfo=timezone.utc)
+                if mod_utc > corte:
+                    recientes_omitidos += 1
+                    continue
+                mod_iso = mod_utc.isoformat()
+            else:
+                mod_iso = None
+            candidatos.append({
+                "clave": clave,
+                "bytes": int(obj.get("Size") or 0),
+                "modificado": mod_iso,
+            })
+            if revisados >= limite:
+                break
+
+        if not resp.get("IsTruncated") or not resp.get("NextContinuationToken"):
+            break
+        token = resp["NextContinuationToken"]
+
+    registradas: set[str] = set()
+    if candidatos:
+        claves = [c["clave"] for c in candidatos]
+        filas = db.execute(
+            text("SELECT clave FROM procesamiento_pdf WHERE clave = ANY(:claves)"),
+            {"claves": claves},
+        ).scalars().all()
+        registradas = set(filas)
+
+    huerfanos = [c for c in candidatos if c["clave"] not in registradas]
+    eliminados = 0
+    errores_eliminacion = 0
+    if eliminar:
+        for item in huerfanos:
+            if eliminar_objeto(item["clave"]):
+                eliminados += 1
+            else:
+                errores_eliminacion += 1
+
+    return {
+        "modo": "limpieza" if eliminar else "simulacion",
+        "edad_minima_minutos": edad_minima_minutos,
+        "revisados": revisados,
+        "recientes_omitidos": recientes_omitidos,
+        "huerfanos_total": len(huerfanos),
+        "eliminados": eliminados,
+        "errores_eliminacion": errores_eliminacion,
+        "huerfanos": huerfanos[:100],
+    }

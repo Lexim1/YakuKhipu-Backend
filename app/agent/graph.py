@@ -1,10 +1,10 @@
-"""Flujo del agente (LangGraph).
+"""Flujo del agente documental (máquina de estados nativa en Python).
 
 autorizar → buscar_cache → recuperar → (sin_fuentes | generar → comprobar) → entregar
 
 - Los datos llegan por `FuentesAgente` (config["configurable"]["fuentes"]), que ya aplica los permisos.
 - La memoria de la conversación (últimos turnos) la carga el router desde PostgreSQL.
-- Solo `generar` es asíncrono: los nodos de lectura son síncronos y LangGraph los ejecuta en un hilo.
+- Solo `generar` es asíncrono: los nodos de lectura son síncronos y se ejecutan en un hilo (`asyncio.to_thread`).
 """
 from __future__ import annotations
 
@@ -14,14 +14,13 @@ import re
 import time
 from typing import Any, TypedDict
 
-from langchain_core.runnables import RunnableConfig
-from langgraph.graph import END, START, StateGraph
-
 from ..core.config import settings
 from . import cache, llm, prompts, retrieval
 from .fuentes import FuentesAgente, SinAcceso
 from ..schemas.agente import Fuente, Respuesta
 from ..schemas.comun import Actor
+
+RunnableConfig = dict[str, Any]
 
 PALABRAS_FICHA = ("estado", "paso", "etapa", "plazo", "dias", "responsable", "quien", "tiene", "cifra", "autoriz",
                   "solicit", "ejecut", "instal", "resumen", "monto", "cuanto", "cuando", "fecha", "siguiente",
@@ -271,21 +270,28 @@ def entregar(estado: Estado, config: RunnableConfig) -> dict:
     return {"salida": s}
 
 
-def construir() -> Any:
-    g = StateGraph(Estado)
-    for nombre, fn in [("autorizar", autorizar), ("buscar_cache", buscar_cache), ("recuperar", recuperar),
-                       ("sin_fuentes", sin_fuentes), ("generar", generar), ("comprobar", comprobar),
-                       ("entregar", entregar)]:
-        g.add_node(nombre, fn)
-    g.add_edge(START, "autorizar")
-    g.add_conditional_edges("autorizar", tras_autorizar, {"buscar_cache": "buscar_cache", "entregar": "entregar"})
-    g.add_conditional_edges("buscar_cache", tras_cache, {"recuperar": "recuperar", "entregar": "entregar"})
-    g.add_conditional_edges("recuperar", elegir_salida, {"generar": "generar", "sin_fuentes": "sin_fuentes"})
-    g.add_edge("generar", "comprobar")
-    g.add_edge("comprobar", "entregar")
-    g.add_edge("sin_fuentes", "entregar")
-    g.add_edge("entregar", END)
-    return g.compile()
+class GrafoAgente:
+    """Ejecutor determinista del flujo del agente sin dependencias externas de grafos."""
+
+    async def ainvoke(self, entrada: Estado, config: RunnableConfig | None = None) -> Estado:
+        cfg = config or {}
+        estado: Estado = dict(entrada)
+        estado.update(await asyncio.to_thread(autorizar, estado, cfg))
+        if tras_autorizar(estado) == "buscar_cache":
+            estado.update(await asyncio.to_thread(buscar_cache, estado, cfg))
+            if tras_cache(estado) == "recuperar":
+                estado.update(await asyncio.to_thread(recuperar, estado, cfg))
+                if elegir_salida(estado) == "generar":
+                    estado.update(await generar(estado))
+                    estado.update(await asyncio.to_thread(comprobar, estado))
+                else:
+                    estado.update(await asyncio.to_thread(sin_fuentes, estado))
+        estado.update(await asyncio.to_thread(entregar, estado, cfg))
+        return estado
+
+
+def construir() -> GrafoAgente:
+    return GrafoAgente()
 
 
 grafo = construir()

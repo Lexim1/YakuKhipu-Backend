@@ -50,9 +50,37 @@ class ActualizarUsuarioTi(BaseModel):
         return self
 
 
+class ConciliarHuerfanosTi(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    motivo: str = Field(min_length=3, max_length=1000)
+    eliminar: bool = False
+    edad_minima_minutos: int = Field(default=30, ge=5, le=10080)
+    limite: int = Field(default=500, ge=1, le=2000)
+
+
 @router.get("/estado", summary="Salud técnica del servicio, colas, sesiones y calendario")
-def estado(actor: Actor = Depends(actor_sunass), db: Session = Depends(get_db)) -> dict:
-    return servicio.estado(db, actor)
+def estado(
+    comprobar_externos: bool = Query(default=False),
+    actor: Actor = Depends(actor_sunass),
+    db: Session = Depends(get_db),
+) -> dict:
+    return servicio.estado(db, actor, comprobar_externos=comprobar_externos)
+
+
+@router.post("/almacenamiento/conciliar-huerfanos", summary="Detectar o limpiar PDFs huérfanos en el bucket privado")
+def conciliar_huerfanos(
+    datos: ConciliarHuerfanosTi,
+    actor: Actor = Depends(actor_sunass),
+    db: Session = Depends(get_db),
+) -> dict:
+    return servicio.conciliar_huerfanos_pdf(
+        db,
+        actor,
+        motivo=datos.motivo,
+        eliminar=datos.eliminar,
+        edad_minima_minutos=datos.edad_minima_minutos,
+        limite=datos.limite,
+    )
 
 
 @router.get("/cola-pdf", summary="Cola técnica de procesamiento PDF/OCR paginada (sin contenido documental)")

@@ -258,3 +258,68 @@ def test_restriccion_roles_privilegiados_y_paginacion_usuarios_sesiones(entorno)
 
     ses_p = entorno.client.get("/api/admin-ti/sesiones?page=1&page_size=5").json()
     assert ses_p["page"] == 1 and ses_p["page_size"] == 5 and ses_p["total"] >= 1
+
+
+def test_estado_tecnico_salud_cola_sondas_externas_y_conciliacion_huerfanos(entorno, monkeypatch):
+    from app.modules import admin_ti, archivos_pdf
+
+    _crear_admin_ti(entorno)
+    entrar(entorno, "ti-admin")
+
+    # Agrega trabajos para validar detección de estancados y agotados
+    entorno.db.tablas["procesamiento_pdf"]["pdf-estancado"] = {
+        "recepcion_id": "pdf-estancado", "clave": "originales/estancado.pdf", "sha256": "b" * 64,
+        "bytes": 512, "estado": "procesando", "intentos": 1, "intentos_totales": 1, "reencolados": 0,
+        "error": None, "creado": "2026-11-20T09:00:00+00:00", "tomado": "2026-11-20T09:05:00+00:00", "paginas": None,
+    }
+    entorno.db.tablas["procesamiento_pdf"]["pdf-agotado-2"] = {
+        "recepcion_id": "pdf-agotado-2", "clave": "originales/agotado.pdf", "sha256": "c" * 64,
+        "bytes": 512, "estado": "fallido", "intentos": 3, "intentos_totales": 9, "reencolados": 3,
+        "error": "Agotado", "creado": "2026-11-20T09:00:00+00:00", "tomado": "2026-11-20T09:05:00+00:00", "paginas": None,
+    }
+
+    # Lectura normal sin sonda externa: disponible=None en servicios externos y métricas reales de cola
+    est = entorno.client.get("/api/admin-ti/estado")
+    assert est.status_code == 200, est.text
+    cuerpo = est.json()
+    assert cuerpo["cola_pdf"]["estancados"] == 1
+    assert cuerpo["cola_pdf"]["agotados"] == 1
+    assert cuerpo["servicios"]["base_de_datos"]["disponible"] is True
+    assert cuerpo["servicios"]["almacenamiento_pdf"]["disponible"] is None
+    assert cuerpo["servicios"]["oidc"]["disponible"] is None
+
+    # Lectura con sonda activa (?comprobar_externos=true) distingue configurado vs disponible
+    monkeypatch.setattr(archivos_pdf, "verificar_disponibilidad", lambda: {
+        "configurado": True, "disponible": True, "latencia_ms": 12, "detalle": "Bucket privado accesible.",
+    })
+    monkeypatch.setattr(admin_ti, "_verificar_oidc_disponible", lambda: {
+        "configurado": True, "disponible": False, "latencia_ms": 40, "detalle": "Proveedor OIDC no accesible.",
+    })
+    est_ext = entorno.client.get("/api/admin-ti/estado?comprobar_externos=true")
+    assert est_ext.status_code == 200
+    serv = est_ext.json()["servicios"]
+    assert serv["almacenamiento_pdf"]["disponible"] is True
+    assert serv["oidc"]["configurado"] is True and serv["oidc"]["disponible"] is False
+
+    # Conciliación de huérfanos exige operacion_ti.mantener y queda registrada en auditoria_ti
+    monkeypatch.setattr(archivos_pdf, "conciliar_huerfanos", lambda db, **kw: {
+        "modo": "limpieza" if kw["eliminar"] else "simulacion",
+        "edad_minima_minutos": kw["edad_minima_minutos"],
+        "revisados": 3,
+        "recientes_omitidos": 1,
+        "huerfanos_total": 1,
+        "eliminados": 1 if kw["eliminar"] else 0,
+        "errores_eliminacion": 0,
+        "huerfanos": [{"clave": "originales/huerfano.pdf", "bytes": 123, "modificado": None}],
+    })
+    conc = entorno.client.post("/api/admin-ti/almacenamiento/conciliar-huerfanos", json={
+        "motivo": "Conciliación mensual de objetos sin recepción",
+        "eliminar": False,
+        "edad_minima_minutos": 30,
+        "limite": 100,
+    })
+    assert conc.status_code == 200, conc.text
+    assert conc.json()["modo"] == "simulacion" and conc.json()["huerfanos_total"] == 1
+
+    aud = entorno.client.get("/api/admin-ti/auditoria?page=1&page_size=10").json()
+    assert any(item["accion"] == "conciliar_pdf_huerfanos" for item in aud["items"])
