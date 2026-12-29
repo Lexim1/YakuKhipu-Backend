@@ -34,7 +34,15 @@ jobs:
           cache: pip
       - name: Herramientas de extracción para las pruebas OCR
         run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-spa
-      - run: python -m pip install -r requirements.txt
+      - name: Instalar dependencias de ejecución y comprobar arranque mínimo
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip check
+          python -c "import app.main, app.worker_pdf, app.agent.graph"
+      - name: Instalar herramientas de pruebas y scripts de validación
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
       - run: python -m pytest tests/unit tests/api
       - run: python -m scripts.exportar_openapi --check
       - name: Instalar y probar el backend sobre PostgreSQL desechable

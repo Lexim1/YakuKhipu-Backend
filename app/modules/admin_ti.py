@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+from time import monotonic
 import uuid
 
+import httpx
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -17,6 +19,7 @@ from ..models import Eps, Usuario
 from ..models.seguridad import SesionPersistente
 from ..repositories import tramites as repo
 from ..schemas.comun import Actor
+from . import archivos_pdf
 
 ESTADOS_PDF = ("pendiente", "procesando", "listo", "fallido")
 ESTADOS_PROPUESTA = ("pendiente", "procesando", "lista", "sin_evidencia", "fallida", "aceptada", "rechazada")
@@ -70,9 +73,33 @@ def _registrar_auditoria(
     )
 
 
-def estado(db: Session, actor: Actor) -> dict:
+def _verificar_oidc_disponible() -> dict:
+    """Sonda rápida de disponibilidad del documento discovery OIDC (sin credenciales ni redirecciones)."""
+    issuer = settings.oidc_issuer.strip().rstrip("/")
+    if not issuer:
+        return {"configurado": False, "disponible": False, "latencia_ms": None,
+                "detalle": "Emisor OIDC no configurado."}
+    inicio = monotonic()
+    try:
+        with httpx.Client(timeout=httpx.Timeout(3.0, connect=2.0), follow_redirects=False, trust_env=False) as http:
+            resp = http.get(f"{issuer}/.well-known/openid-configuration", headers={"Accept": "application/json"})
+        ms = int((monotonic() - inicio) * 1000)
+        if resp.status_code == 200 and isinstance(resp.json(), dict) and resp.json().get("issuer"):
+            return {"configurado": True, "disponible": True, "latencia_ms": ms,
+                    "detalle": "Proveedor OIDC accesible."}
+        return {"configurado": True, "disponible": False, "latencia_ms": ms,
+                "detalle": f"Proveedor OIDC respondió HTTP {resp.status_code}."}
+    except (httpx.HTTPError, ValueError, TypeError):
+        ms = int((monotonic() - inicio) * 1000)
+        return {"configurado": True, "disponible": False, "latencia_ms": ms,
+                "detalle": "Proveedor OIDC no accesible en este momento."}
+
+
+def estado(db: Session, actor: Actor, *, comprobar_externos: bool = False) -> dict:
     exigir(actor, "operacion_ti.consultar")
+    inicio_db = monotonic()
     db.execute(text("SELECT 1")).scalar()
+    db_ms = int((monotonic() - inicio_db) * 1000)
 
     usr_rows = db.execute(text("""
         SELECT rol_id,
@@ -97,6 +124,14 @@ def estado(db: Session, actor: Actor) -> dict:
         if r["estado"] in cola_pdf:
             cola_pdf[r["estado"]] = int(r["total"])
 
+    salud_pdf = db.execute(text("""
+        SELECT
+            count(*) FILTER (WHERE estado = 'procesando' AND tomado < now() - interval '20 minutes')::int AS estancados,
+            count(*) FILTER (WHERE estado = 'fallido' AND reencolados >= :max_reenc)::int AS agotados,
+            EXTRACT(EPOCH FROM (now() - min(creado) FILTER (WHERE estado = 'pendiente')))::int AS antiguedad_pendiente_seg
+        FROM procesamiento_pdf
+    """), {"max_reenc": MAX_REENCOLADOS_PDF}).mappings().first() or {}
+
     prop_rows = db.execute(text("SELECT estado, count(*)::int AS total FROM propuesta_agente GROUP BY estado")).mappings().all()
     cola_propuestas = {k: 0 for k in ESTADOS_PROPUESTA}
     for r in prop_rows:
@@ -109,6 +144,23 @@ def estado(db: Session, actor: Actor) -> dict:
     errores_calidad = int(db.execute(text("SELECT count(*)::int FROM error_calidad_datos")).scalar() or 0)
     cache_total = int(db.execute(text("SELECT count(*)::int FROM respuesta_cache")).scalar() or 0)
 
+    if comprobar_externos:
+        alm_estado = archivos_pdf.verificar_disponibilidad()
+        oidc_estado = _verificar_oidc_disponible()
+    else:
+        alm_estado = {
+            "configurado": bool(settings.pdf_bucket),
+            "disponible": None,
+            "latencia_ms": None,
+            "detalle": "Sonda externa omitida (usa comprobar_externos=true).",
+        }
+        oidc_estado = {
+            "configurado": bool(settings.oidc_issuer),
+            "disponible": None,
+            "latencia_ms": None,
+            "detalle": "Sonda externa omitida (usa comprobar_externos=true).",
+        }
+
     return {
         "entorno": settings.app_env,
         "base_de_datos": "ok",
@@ -116,10 +168,26 @@ def estado(db: Session, actor: Actor) -> dict:
         "oidc_configurado": bool(settings.oidc_issuer),
         "altas_keycloak_configurado": altas_keycloak.configurado(),
         "bucket_pdf_configurado": bool(settings.pdf_bucket),
+        "servicios": {
+            "base_de_datos": {
+                "configurado": True,
+                "disponible": True,
+                "latencia_ms": db_ms,
+                "detalle": "PostgreSQL accesible.",
+            },
+            "almacenamiento_pdf": alm_estado,
+            "oidc": oidc_estado,
+        },
         "ia_habilitada": settings.llm_enabled,
         "chat_habilitado": bool(settings.chat_enabled and settings.llm_enabled),
         "corte": settings.hoy().isoformat(),
-        "cola_pdf": {**cola_pdf, "total": sum(cola_pdf.values())},
+        "cola_pdf": {
+            **cola_pdf,
+            "total": sum(cola_pdf.values()),
+            "estancados": int(salud_pdf.get("estancados") or 0),
+            "agotados": int(salud_pdf.get("agotados") or 0),
+            "antiguedad_pendiente_seg": salud_pdf.get("antiguedad_pendiente_seg"),
+        },
         "cola_propuestas": {**cola_propuestas, "total": sum(cola_propuestas.values())},
         "sesiones_activas": sesiones_activas,
         "usuarios": {
@@ -135,8 +203,40 @@ def estado(db: Session, actor: Actor) -> dict:
         },
         "errores_calidad_total": errores_calidad,
         "cache_respuestas_total": cache_total,
-        "nota": "Vista técnica exclusiva para Administración TI (OTI). Indica configuración y conteos SQL; no expone expedientes, PDFs ni propuestas IA.",
+        "nota": "Vista técnica exclusiva para Administración TI (OTI). Distingue configuración y disponibilidad; no expone expedientes, PDFs ni propuestas IA.",
     }
+
+
+def conciliar_huerfanos_pdf(
+    db: Session,
+    actor: Actor,
+    *,
+    motivo: str,
+    eliminar: bool = False,
+    edad_minima_minutos: int = 30,
+    limite: int = 500,
+) -> dict:
+    exigir(actor, "operacion_ti.mantener")
+    informe = archivos_pdf.conciliar_huerfanos(
+        db,
+        edad_minima_minutos=edad_minima_minutos,
+        eliminar=eliminar,
+        limite=limite,
+    )
+    _registrar_auditoria(
+        db, actor, "conciliar_pdf_huerfanos", "almacenamiento_pdf", None, motivo,
+        resultado="ok" if informe["errores_eliminacion"] == 0 else "error",
+        estado_nuevo={
+            "modo": informe["modo"],
+            "revisados": informe["revisados"],
+            "recientes_omitidos": informe["recientes_omitidos"],
+            "huerfanos_total": informe["huerfanos_total"],
+            "eliminados": informe["eliminados"],
+            "errores_eliminacion": informe["errores_eliminacion"],
+        },
+    )
+    db.commit()
+    return informe
 
 
 def listar_cola_pdf(db: Session, actor: Actor, page: int = 1, page_size: int = 20) -> dict:

@@ -33,8 +33,13 @@ registrar_version_qa(app, settings.app_env)
 _cargas_pdf = Semaphore(2)
 
 
+_RUTAS_DOCS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+
+
 @app.middleware("http")
 async def proteger_escrituras(request: Request, call_next):
+    if settings.app_env != "development" and request.url.path in _RUTAS_DOCS:
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
     salida_oidc = request.method == "POST" and request.url.path == "/api/auth/backchannel-logout"
     if (settings.portal_origin and request.url.path.startswith("/api/") and
             not salida_oidc and
@@ -96,6 +101,7 @@ def ready() -> dict:
                 connection.execute(text('SELECT usuario_id FROM seguridad.identidad_oidc LIMIT 1'))
                 connection.execute(text('SELECT oidc_sid FROM seguridad.sesion LIMIT 1'))
                 connection.execute(text('SELECT sid FROM seguridad.salida_oidc LIMIT 1'))
+            connection.execute(text('SELECT id FROM seguridad.auditoria_ti LIMIT 1'))
             if settings.pdf_bucket:
                 connection.execute(text('SELECT estado FROM procesamiento_pdf LIMIT 1'))
     except Exception:

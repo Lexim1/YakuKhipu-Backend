@@ -151,6 +151,41 @@ class Memoria:
                 for f in self.tablas['procesamiento_pdf'].values():
                     conteo[f['estado']] += 1
                 return Result([{'estado': k, 'total': v} for k, v in conteo.items()])
+            if 'AS estancados' in sql and 'FROM procesamiento_pdf' in sql:
+                from datetime import datetime, timedelta, timezone
+                ahora = datetime.now(timezone.utc)
+                estancados = 0
+                agotados = 0
+                antiguedades = []
+                max_reenc = int((params or {}).get('max_reenc', 3))
+                for f in self.tablas['procesamiento_pdf'].values():
+                    if f['estado'] == 'procesando' and f.get('tomado'):
+                        tom = f['tomado']
+                        tom_dt = datetime.fromisoformat(tom) if isinstance(tom, str) else tom
+                        if tom_dt.tzinfo is None:
+                            tom_dt = tom_dt.replace(tzinfo=timezone.utc)
+                        if tom_dt < ahora - timedelta(minutes=20):
+                            estancados += 1
+                    if f['estado'] == 'fallido' and int(f.get('reencolados', 0)) >= max_reenc:
+                        agotados += 1
+                    if f['estado'] == 'pendiente' and f.get('creado'):
+                        cr = f['creado']
+                        cr_dt = datetime.fromisoformat(cr) if isinstance(cr, str) else cr
+                        if cr_dt.tzinfo is None:
+                            cr_dt = cr_dt.replace(tzinfo=timezone.utc)
+                        antiguedades.append(max(0, int((ahora - cr_dt).total_seconds())))
+                return Result([{
+                    'estancados': estancados,
+                    'agotados': agotados,
+                    'antiguedad_pendiente_seg': max(antiguedades) if antiguedades else None,
+                }])
+            if 'SELECT clave FROM procesamiento_pdf WHERE clave = ANY(:claves)' in sql:
+                claves = set((params or {}).get('claves') or [])
+                encontradas = [
+                    f['clave'] for f in self.tablas['procesamiento_pdf'].values()
+                    if f.get('clave') in claves
+                ]
+                return Result(encontradas)
             if 'SELECT count(*)::int FROM procesamiento_pdf' in sql:
                 return Result([len(self.tablas['procesamiento_pdf'])])
             if 'FROM propuesta_agente GROUP BY estado' in sql:
