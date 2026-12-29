@@ -1,7 +1,7 @@
 # Backend YakuKhipu
 
 La preparación de entrega y los límites de QA están en [Operación y entrega](docs/operacion_y_entrega.md).
-El chat queda retirado por defecto (`CHAT_ENABLED=false`); su futura activación es solo para personal SUNASS autorizado.
+La configuración, reglas, permisos y límites del agente (`E09`, según `PDT-YK-005` v0.3) están en [Configuración del agente E09](docs/configuracion_agente_e09.md). La capa operativa/búsqueda funciona siempre sin IA; la capa generativa permanece desactivada por defecto (`CHAT_ENABLED=false`, `LLM_ENABLED=false`) hasta su validación en QA para personal SUNASS autorizado.
 El [plan de validación de IA](docs/plan_ia_validacion.md) separa OCR, consulta documental y posible ajuste de un modelo.
 Para consultar la base sin mostrar contenido privado utiliza [el diagnóstico de lectura](database/diagnostico_solo_lectura.sql).
 

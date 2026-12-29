@@ -1,9 +1,9 @@
-# IA experimental y criterios de incorporación
+# IA y criterios de validación del agente (complemento de E09)
 
-Estado: chat retirado por defecto. No se ha entrenado ni certificado un modelo propio.
-El portal de trazabilidad y la extracción OCR deben funcionar sin el chat.
-La futura habilitación requiere CHAT_ENABLED=true y proveedor configurado; el acceso es solo SUNASS con agente.consultar.
-La EPS y la ciudadanía no tienen acceso al chat, aunque se habilite para SUNASS.
+Estado por defecto en código: **capa operativa y búsqueda documental del agente activas sin IA** (`GET /api/asignaciones/carga`, `GET /api/agente/buscar`, OCR y reglas de plazos); **capa generativa desactivada por defecto** (`CHAT_ENABLED=false`, `LLM_ENABLED=false`) hasta su validación en QA conforme a `PDT-YK-005` v0.3 (`T08`–`T09`). No se ha entrenado ni certificado un modelo propio.
+El portal de trazabilidad, las recomendaciones deterministas de carga y la extracción OCR funcionan sin depender del proveedor de IA.
+La habilitación controlada en QA y, tras aceptación, en producción requiere `LLM_ENABLED=true`, `CHAT_ENABLED=true` y proveedor configurado; el acceso conversacional es solo para personal SUNASS autorizado con `agente.consultar` (véase el detalle completo de reglas, límites y permisos en `docs/configuracion_agente_e09.md`).
+La ciudadanía nunca tiene acceso al chat; cualquier restricción por perfil en API/UI se verifica antes de habilitar `CHAT_ENABLED=true`.
 
 ## Qué significa preparar la IA
 

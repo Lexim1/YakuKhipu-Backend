@@ -57,13 +57,14 @@ No eliminar automáticamente documentos sin fragmentos: algunos son índices o m
 Reconciliar archivos sin referencia y definir retención del texto duplicado de procesamiento; no hay eliminación masiva en esta entrega.
 OmniRoute está acoplado al arranque del worker. Revisar la configuración efectiva antes de retirar ese componente.
 
-## Retirada del chatbot
+## Agente operativo y consulta con IA (entregable E09)
 
-CHAT_ENABLED=false por defecto impide el chat incluso con un proveedor LLM configurado.
-El frontend requiere confirmación de la sesión y perfil SUNASS; si el backend antiguo no envía esa capacidad, no muestra el chat.
-La API rechaza a EPS y ciudadanía. El código experimental se conserva y el panel se carga de forma diferida solo tras habilitarse.
-No se borran conversaciones o propuestas existentes. OCR y búsqueda documental no generativa permanecen disponibles.
-Antes de volver a habilitar, completar docs/plan_ia_validacion.md.
+Según el plan vigente `PDT-YK-005` v0.3, el agente opera en dos capas separadas (detalle completo en `docs/configuracion_agente_e09.md`):
+
+- **Capa operativa y búsqueda determinista (siempre activa, sin IA generativa):** recomendación explicable de carga y asignación (`GET /api/asignaciones/carga`), búsqueda documental por página (`GET /api/agente/buscar`), OCR y cálculo de plazos/alertas por reglas del portal.
+- **Capa generativa (apagada por defecto por seguridad):** `CHAT_ENABLED=false` y `LLM_ENABLED=false` por defecto impiden llamadas a modelos de IA hasta configurar proveedor y completar la validación en QA (`T08`/`T09`).
+- El frontend requiere confirmación explícita del backend (`asistente_habilitado=true`) y perfil SUNASS con `agente.consultar`; si no está habilitado, oculta el panel conversacional y lo carga de forma diferida solo cuando se activa.
+- No se borran conversaciones ni propuestas existentes al activar o desactivar flags. Antes de habilitar la capa generativa en producción, completar la evaluación definida en `docs/configuracion_agente_e09.md` y `docs/plan_ia_validacion.md`.
 
 ## Criterios pendientes para aceptar el producto
 
