@@ -190,6 +190,16 @@ class Memoria:
                 return Result([len(self.tablas['procesamiento_pdf'])])
             if 'FROM propuesta_agente GROUP BY estado' in sql:
                 return Result()
+            if 'FROM propuesta_agente' in sql and 'documento_id = ANY(:doc_ids)' in sql:
+                doc_ids = set((params or {}).get('doc_ids') or [])
+                tid = (params or {}).get('id')
+                filas = [
+                    dict(f) for f in self.tablas['propuesta_agente'].values()
+                    if f.get('tramite_id') == tid
+                    and f.get('documento_id') in doc_ids
+                    and f.get('estado') in ('pendiente', 'procesando', 'lista', 'aceptada')
+                ]
+                return Result(filas)
             if 'FROM calendario_dia WHERE validado' in sql:
                 return Result([{'dias_validados': 0, 'desde': None, 'hasta': None}])
             if 'FROM error_calidad_datos' in sql:

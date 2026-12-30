@@ -22,7 +22,7 @@ def buscar(q: str = Query(min_length=2,max_length=1000), limite: int = Query(def
 
 
 @router.post("/api/agente/chat", response_model=RespuestaChat,
-             summary="Asistente institucional (SUNASS y EPS): retirado por defecto hasta validar su calidad")
+             summary="Asistente conversacional (solo SUNASS): retirado por defecto hasta validar su calidad")
 async def chat(datos: PreguntaInstitucional, actor: Actor = Depends(actor_institucional),
                db: Session = Depends(get_db)) -> RespuestaChat:
     return await asistente.responder(db, actor, datos.tramite_id, datos.pregunta, datos.conversacion_id)

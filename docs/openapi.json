@@ -4820,6 +4820,123 @@
         }
       }
     },
+    "/api/eps/tramites/{tramite_id}/agente": {
+      "get": {
+        "tags": [
+          "EPS"
+        ],
+        "summary": "Agente IA embebido para EPS: tarjetas de análisis y sugerencias con citas",
+        "operationId": "agente_api_eps_tramites__tramite_id__agente_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tramite_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tramite Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgenteEpsRespuesta"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApi"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/eps/tramites/{tramite_id}/respuestas": {
       "post": {
         "tags": [
@@ -5778,7 +5895,7 @@
         "tags": [
           "Asistente"
         ],
-        "summary": "Asistente institucional (SUNASS y EPS): retirado por defecto hasta validar su calidad",
+        "summary": "Asistente conversacional (solo SUNASS): retirado por defecto hasta validar su calidad",
         "operationId": "chat_api_agente_chat_post",
         "requestBody": {
           "content": {
@@ -8670,6 +8787,36 @@
         ],
         "title": "ActualizarUsuarioTi"
       },
+      "AgenteEpsRespuesta": {
+        "properties": {
+          "tramite_id": {
+            "type": "string",
+            "title": "Tramite Id"
+          },
+          "ia_activa": {
+            "type": "boolean",
+            "title": "Ia Activa"
+          },
+          "nota": {
+            "type": "string",
+            "title": "Nota"
+          },
+          "tarjetas": {
+            "items": {
+              "$ref": "#/components/schemas/TarjetaAgenteEps"
+            },
+            "type": "array",
+            "title": "Tarjetas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tramite_id",
+          "ia_activa",
+          "nota"
+        ],
+        "title": "AgenteEpsRespuesta"
+      },
       "Alerta": {
         "properties": {
           "id": {
@@ -8982,6 +9129,57 @@
           "ultima_asignacion"
         ],
         "title": "CandidatoAsignacion"
+      },
+      "CitaAgenteEps": {
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "title": "Documento Id"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "pagina_pdf": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pagina Pdf"
+          },
+          "extracto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extracto"
+          },
+          "enlace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enlace"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documento_id",
+          "titulo"
+        ],
+        "title": "CitaAgenteEps"
       },
       "ConciliarHuerfanosTi": {
         "properties": {
@@ -11370,6 +11568,85 @@
           "simulado"
         ],
         "title": "Sesion"
+      },
+      "TarjetaAgenteEps": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "origen": {
+            "type": "string",
+            "enum": [
+              "ia_documento",
+              "orientacion_expediente"
+            ],
+            "title": "Origen"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "lista",
+              "en_cola",
+              "procesando",
+              "sin_evidencia"
+            ],
+            "title": "Estado"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "resumen": {
+            "type": "string",
+            "title": "Resumen"
+          },
+          "accion_sugerida": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accion Sugerida"
+          },
+          "documento_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento Id"
+          },
+          "fuentes": {
+            "items": {
+              "$ref": "#/components/schemas/CitaAgenteEps"
+            },
+            "type": "array",
+            "title": "Fuentes"
+          },
+          "advertencias": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Advertencias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "origen",
+          "estado",
+          "titulo",
+          "resumen"
+        ],
+        "title": "TarjetaAgenteEps"
       },
       "VinculoOidcManual": {
         "properties": {
